@@ -13,6 +13,13 @@ A non-zero final segment is the RC number — older entries instead number the R
 itself (`v10.10.10.0-rc3`), which is the scheme used before the number moved into the version.
 
 
+## Unreleased
+
+**Features**
+
+- Add **Available Audio Codecs** and **Available Audio Profiles** rules to find formats such as TrueHD, Dolby Atmos, and DTS:X on any audio track ([Audio fields](../user-guide/fields-and-operators.md#available-audio-codecs-and-available-audio-profiles)).
+
+
 ## v12.3.0.2-rc
 
 *2026-11-21 · [release notes](https://github.com/jyourstone/jellyfin-smartlists-plugin/releases/tag/v12.3.0.2-rc)*
