@@ -1913,6 +1913,35 @@ namespace Jellyfin.Plugin.SmartLists.Core.QueryEngine
         }
 
         /// <summary>
+        /// Extracts codecs and profiles from all audio tracks in the media item.
+        /// </summary>
+        private static void ExtractAvailableAudioFormats(Operand operand, BaseItem baseItem, RefreshQueueServiceRefreshCache cache, ILogger? logger)
+        {
+            var codecs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var profiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var stream in MediaStreamHelper.GetMediaStreams(baseItem, cache, logger).OfType<MediaStream>())
+            {
+                if (stream.Type != MediaStreamType.Audio)
+                {
+                    continue;
+                }
+
+                if (!string.IsNullOrWhiteSpace(stream.Codec))
+                {
+                    codecs.Add(stream.Codec.ToUpperInvariant());
+                }
+
+                if (!string.IsNullOrWhiteSpace(stream.Profile))
+                {
+                    profiles.Add(stream.Profile);
+                }
+            }
+
+            operand.AvailableAudioCodecs = [.. codecs];
+            operand.AvailableAudioProfiles = [.. profiles];
+        }
+
+        /// <summary>
         /// Extracts video quality information from media streams (codec, profile, range, range type).
         /// </summary>
         private static void ExtractVideoQuality(Operand operand, BaseItem baseItem, RefreshQueueServiceRefreshCache cache, ILogger? logger)
@@ -3074,6 +3103,11 @@ namespace Jellyfin.Plugin.SmartLists.Core.QueryEngine
                 operand.AudioCodec = string.Empty;
                 operand.AudioProfile = string.Empty;
                 operand.AudioChannels = 0;
+            }
+
+            if (options.RequiredGroups.HasFlag(ExtractionGroup.AudioFormats))
+            {
+                ExtractAvailableAudioFormats(operand, baseItem, cache, logger);
             }
 
             // Extract video quality from media streams - only when needed for performance

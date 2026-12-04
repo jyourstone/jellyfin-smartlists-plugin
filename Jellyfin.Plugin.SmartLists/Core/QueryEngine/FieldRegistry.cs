@@ -76,7 +76,7 @@ namespace Jellyfin.Plugin.SmartLists.Core.QueryEngine
         LastEpisodeAirDate = 1 << 12, // Fields: LastEpisodeAirDate | Cache: LastEpisodeAirDateById
         ExternalLists = 1 << 20,      // Fields: ExternalList | Cache: ExternalListData, ItemExternalLists
         ParentFavorite = 1 << 21,     // Fields: IsFavorite (with IncludeParentFavorite) | Cache: AncestorItemsById + UserDataCache
-                                      // (1 << 22 .. 1 << 23 free)
+        AudioFormats = 1 << 22,       // Fields: AvailableAudioCodecs, AvailableAudioProfiles | Cache: MediaStreamsCache
 
         // Cheap extraction groups (conditional but fast - don't trigger two-phase filtering)
         // Defined in FieldRegistry.CheapExtractionGroups
@@ -175,7 +175,7 @@ namespace Jellyfin.Plugin.SmartLists.Core.QueryEngine
         /// </summary>
         public const ExtractionGroup VersionExtractionGroups =
             ExtractionGroup.FileInfo | ExtractionGroup.TextContent |
-            ExtractionGroup.VideoQuality | ExtractionGroup.AudioQuality | ExtractionGroup.AudioLanguages;
+            ExtractionGroup.VideoQuality | ExtractionGroup.AudioQuality | ExtractionGroup.AudioLanguages | ExtractionGroup.AudioFormats;
 
         /// <summary>
         /// Rule fields read from a video version's own file and streams: the ones
@@ -187,6 +187,7 @@ namespace Jellyfin.Plugin.SmartLists.Core.QueryEngine
             "FileName", "FolderPath", "DateModified", "RuntimeMinutes",
             "Resolution", "AspectRatio", "Framerate", "VideoCodec", "VideoProfile", "VideoRange", "VideoRangeType", "Is3D",
             "AudioLanguages", "SubtitleLanguages", "AudioBitrate", "AudioSampleRate", "AudioBitDepth", "AudioCodec", "AudioProfile", "AudioChannels",
+            "AvailableAudioCodecs", "AvailableAudioProfiles",
         };
 
         // Operator arrays for reuse
@@ -278,6 +279,8 @@ namespace Jellyfin.Plugin.SmartLists.Core.QueryEngine
             AddField(fields, "AudioBitDepth", "Audio Bit Depth", FieldType.Numeric, FieldCategory.Audio, NumericOperators, ExtractionGroup.AudioQuality);
             AddField(fields, "AudioCodec", "Audio Codec", FieldType.Text, FieldCategory.Audio, StringOperators, ExtractionGroup.AudioQuality);
             AddField(fields, "AudioProfile", "Audio Profile", FieldType.Text, FieldCategory.Audio, StringOperators, ExtractionGroup.AudioQuality);
+            AddField(fields, "AvailableAudioCodecs", "Available Audio Codecs", FieldType.List, FieldCategory.Audio, MultiValueOperators, ExtractionGroup.AudioFormats);
+            AddField(fields, "AvailableAudioProfiles", "Available Audio Profiles", FieldType.List, FieldCategory.Audio, MultiValueOperators, ExtractionGroup.AudioFormats);
             AddField(fields, "AudioChannels", "Audio Channels", FieldType.Numeric, FieldCategory.Audio, NumericOperators, ExtractionGroup.AudioQuality);
 
             // Ratings/Playback Fields (User-specific)

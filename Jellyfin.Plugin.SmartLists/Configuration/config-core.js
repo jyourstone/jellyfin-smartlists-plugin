@@ -40,7 +40,7 @@
 
     // Field type constants to avoid duplication
     SmartLists.FIELD_TYPES = {
-        LIST_FIELDS: ['Collections', 'People', 'Actors', 'Directors', 'Writers', 'Producers', 'GuestStars', 'Genres', 'Studios', 'Tags', 'Artists', 'AlbumArtists', 'AudioLanguages', 'SubtitleLanguages', 'ProductionLocations'],
+        LIST_FIELDS: ['Collections', 'People', 'Actors', 'Directors', 'Writers', 'Producers', 'GuestStars', 'Genres', 'Studios', 'Tags', 'Artists', 'AlbumArtists', 'AudioLanguages', 'SubtitleLanguages', 'AvailableAudioCodecs', 'AvailableAudioProfiles', 'ProductionLocations'],
         NUMERIC_FIELDS: ['ProductionYear', 'CommunityRating', 'CriticRating', 'RuntimeMinutes', 'PlayCount', 'Rating', 'Framerate', 'AudioBitrate', 'AudioSampleRate', 'AudioBitDepth', 'AudioChannels', 'SeasonNumber', 'EpisodeNumber', 'TrackNumber', 'DiscNumber'],
         DATE_FIELDS: ['DateCreated', 'DateLastRefreshed', 'DateLastSaved', 'DateModified', 'ReleaseDate', 'LastPlayedDate', 'LastEpisodeAirDate'],
         BOOLEAN_FIELDS: ['IsFavorite', 'NextUnwatched', 'Is3D'],
@@ -68,7 +68,7 @@
     SmartLists.CONTAINER_METADATA_FIELDS = ['Name', 'Genres', 'Studios', 'ProductionYear', 'OfficialRating', 'DateCreated', 'DateLastRefreshed', 'DateLastSaved', 'ReleaseDate', 'Collections'];
 
     // Audio and video field lists for visibility gating
-    SmartLists.AUDIO_FIELD_NAMES = ['AudioBitrate', 'AudioSampleRate', 'AudioBitDepth', 'AudioCodec', 'AudioProfile', 'AudioChannels', 'AudioLanguages', 'SubtitleLanguages'];
+    SmartLists.AUDIO_FIELD_NAMES = ['AudioBitrate', 'AudioSampleRate', 'AudioBitDepth', 'AudioCodec', 'AudioProfile', 'AvailableAudioCodecs', 'AvailableAudioProfiles', 'AudioChannels', 'AudioLanguages', 'SubtitleLanguages'];
     SmartLists.VIDEO_FIELD_NAMES = ['Resolution', 'AspectRatio', 'Framerate', 'VideoCodec', 'VideoProfile', 'VideoRange', 'VideoRangeType', 'Is3D'];
 
     // Debounce delay for media type change updates (milliseconds)

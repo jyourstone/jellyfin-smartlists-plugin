@@ -87,6 +87,8 @@ namespace Jellyfin.Plugin.SmartLists.Core.QueryEngine
         public int AudioBitDepth { get; set; } = 0;  // In bits (e.g., 16, 24)
         public string AudioCodec { get; set; } = string.Empty;  // e.g., FLAC, MP3, AAC, ALAC
         public string AudioProfile { get; set; } = string.Empty;  // e.g., Dolby TrueHD, Dolby Atmos
+        public List<string> AvailableAudioCodecs { get; set; } = [];
+        public List<string> AvailableAudioProfiles { get; set; } = [];
         public int AudioChannels { get; set; } = 0;  // e.g., 2 for stereo, 6 for 5.1
 
         // Video quality fields (from media streams)
@@ -215,6 +217,8 @@ namespace Jellyfin.Plugin.SmartLists.Core.QueryEngine
             merged.AudioBitDepth = version.AudioBitDepth;
             merged.AudioCodec = version.AudioCodec;
             merged.AudioProfile = version.AudioProfile;
+            merged.AvailableAudioCodecs = version.AvailableAudioCodecs;
+            merged.AvailableAudioProfiles = version.AvailableAudioProfiles;
             merged.AudioChannels = version.AudioChannels;
             return merged;
         }
