@@ -92,8 +92,8 @@ ratio never match an Aspect Ratio rule, including negative rules.
 | **Audio Bitrate (kbps)** | `AudioBitrate` | Audio bitrate (e.g., 128, 256, 320, 1411) |
 | **Audio Sample Rate (Hz)** | `AudioSampleRate` | Sample rate (e.g., 44100, 48000, 96000) |
 | **Audio Bit Depth** | `AudioBitDepth` | Bit depth (e.g., 16, 24) |
-| **Audio Codec** | `AudioCodec` | Codec of the first audio track |
-| **Audio Profile** | `AudioProfile` | Profile of the first audio track |
+| **Audio Codec** | `AudioCodec` | Codec of the first audio track (e.g., FLAC, MP3, AAC, ALAC) |
+| **Audio Profile** | `AudioProfile` | Profile of the first audio track (e.g., Dolby TrueHD, Dolby Atmos) |
 | **Available Audio Codecs** | `AvailableAudioCodecs` | Codecs across all audio tracks in a version |
 | **Available Audio Profiles** | `AvailableAudioProfiles` | Profiles across all audio tracks in a version |
 | **Audio Channels** | `AudioChannels` | Number of channels (e.g., 2 for stereo, 6 for 5.1) |

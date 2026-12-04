@@ -77,6 +77,7 @@ namespace Jellyfin.Plugin.SmartLists.Core.QueryEngine
         ExternalLists = 1 << 20,      // Fields: ExternalList | Cache: ExternalListData, ItemExternalLists
         ParentFavorite = 1 << 21,     // Fields: IsFavorite (with IncludeParentFavorite) | Cache: AncestorItemsById + UserDataCache
         AudioFormats = 1 << 22,       // Fields: AvailableAudioCodecs, AvailableAudioProfiles | Cache: MediaStreamsCache
+                                      // (1 << 23 free)
 
         // Cheap extraction groups (conditional but fast - don't trigger two-phase filtering)
         // Defined in FieldRegistry.CheapExtractionGroups
