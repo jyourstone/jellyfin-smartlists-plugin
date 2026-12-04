@@ -10,6 +10,22 @@ Version numbers are .NET four-part versions (`Major.Minor.Build.Revision`), not 
 Stable releases end in `.0`.
 
 
+## v12.3.1.0
+
+*2026-12-04 · [release notes](https://github.com/jyourstone/jellyfin-smartlists-plugin/releases/tag/v12.3.1.0)*
+
+**Features**
+
+- **Least Recently Watched Round Robin** can now be given a starting order: a sort added after it decides the order of the shows it leaves tied, most often shows nobody has watched yet. Add **Release Date** to start with the oldest show, for example. Without a second sort they stay alphabetical ([Least Recently Watched Round Robin](../user-guide/sorting-and-limits.md#least-recently-watched-round-robin-interleave), [#578](https://github.com/jyourstone/jellyfin-smartlists-plugin/issues/578)).
+- **Genres** rules have a new option for music, **Only check album genres**. It matches on the album's genres alone, so a track is no longer picked up because of its artist's genres ([Parent metadata options](../user-guide/fields-and-operators.md#parent-metadata-options), [#580](https://github.com/jyourstone/jellyfin-smartlists-plugin/issues/580)).
+
+**Bug Fixes**
+
+- **Round Robin Descending** combined with another sort played the whole list backwards, last episodes first. It now plays the same order with or without additional sorts.
+- **Max Items** on a rule group, combined with a **Similarity** sort, kept the first matches found instead of the most similar ones.
+- Sorting **Manage lists** by **Sort Title** now gives the same order as Jellyfin's own playlist and collection pages. Lists sharing a Sort Title, names starting with "The" and names with numbers were out of place ([Manage Lists](../user-guide/configuration.md#2-manage-lists), [#566](https://github.com/jyourstone/jellyfin-smartlists-plugin/issues/566)).
+
+
 ## v12.2.1.0
 
 *2026-11-14 · [release notes](https://github.com/jyourstone/jellyfin-smartlists-plugin/releases/tag/v12.2.1.0)*
