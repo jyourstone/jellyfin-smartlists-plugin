@@ -422,8 +422,9 @@ namespace Jellyfin.Plugin.SmartLists.Core.QueryEngine
                 })
                 .ToList();
 
-            // Determine if this is a negative operator
-            bool isNegativeOperator = r.Operator == "NotEqual" || r.Operator == "NotContains" || r.Operator == "IsNotIn";
+            // Determine if this is a negative operator. IsEmpty counts as one: the combined
+            // value is empty only when every field is.
+            bool isNegativeOperator = r.Operator == "NotEqual" || r.Operator == "NotContains" || r.Operator == "IsNotIn" || r.Operator == "IsEmpty";
 
             if (isNegativeOperator)
             {
@@ -989,6 +990,12 @@ namespace Jellyfin.Plugin.SmartLists.Core.QueryEngine
                     var targetValueConstant2 = System.Linq.Expressions.Expression.Constant(r.TargetValue, typeof(string));
                     var isNotInCall = System.Linq.Expressions.Expression.Call(isNotInMethod, left, targetValueConstant2);
                     return System.Linq.Expressions.Expression.Not(isNotInCall);
+                case "IsEmpty":
+                case "IsNotEmpty":
+                    var isBlankMethod = typeof(string).GetMethod(nameof(string.IsNullOrWhiteSpace), [typeof(string)]);
+                    if (isBlankMethod == null) throw new InvalidOperationException("String.IsNullOrWhiteSpace method not found");
+                    var isBlankCall = System.Linq.Expressions.Expression.Call(isBlankMethod, left);
+                    return r.Operator == "IsEmpty" ? isBlankCall : System.Linq.Expressions.Expression.Not(isBlankCall);
                 default:
                     logger?.LogError("SmartLists unsupported string operator '{Operator}' for field '{Field}'", r.Operator, r.MemberName);
                     throw new ArgumentException($"Operator '{r.Operator}' is not supported for string field '{r.MemberName}'");
@@ -1579,6 +1586,14 @@ namespace Jellyfin.Plugin.SmartLists.Core.QueryEngine
                 return System.Linq.Expressions.Expression.Call(method, left, right);
             }
 
+            if (Operators.IsValueless(r.Operator))
+            {
+                var method = typeof(Engine).GetMethod(nameof(HasNoValues), System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+                if (method == null) throw new InvalidOperationException("Engine.HasNoValues method not found");
+                var hasNoValuesCall = System.Linq.Expressions.Expression.Call(method, left);
+                return r.Operator == "IsEmpty" ? hasNoValuesCall : System.Linq.Expressions.Expression.Not(hasNoValuesCall);
+            }
+
             var supportedOperators = Operators.GetOperatorsForField(r.MemberName);
             var supportedOperatorsString = string.Join(", ", supportedOperators);
             logger?.LogError("SmartLists unsupported operator '{Operator}' for string IEnumerable field '{Field}'", r.Operator, r.MemberName);
@@ -1750,6 +1765,15 @@ namespace Jellyfin.Plugin.SmartLists.Core.QueryEngine
             var paramUser = System.Linq.Expressions.Expression.Parameter(typeof(T));
             var expr = BuildExpr<T>(r, paramUser, defaultUserId, logger);
             return System.Linq.Expressions.Expression.Lambda<Func<T, bool>>(expr, paramUser).Compile();
+        }
+
+        /// <summary>
+        /// True when the list holds no value at all. Blank entries do not count: Jellyfin stores
+        /// some lists with one (a trailing separator in an item's studios, for example).
+        /// </summary>
+        internal static bool HasNoValues(IEnumerable<string> list)
+        {
+            return list == null || !list.Any(s => !string.IsNullOrWhiteSpace(s));
         }
 
         internal static bool AnyItemContains(IEnumerable<string> list, string value)

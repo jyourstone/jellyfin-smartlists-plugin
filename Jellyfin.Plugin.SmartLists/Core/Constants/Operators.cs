@@ -31,12 +31,20 @@ namespace Jellyfin.Plugin.SmartLists.Core.Constants
             new OperatorInfo("GreaterThanOrEqual", "greater than or equal"),
             new OperatorInfo("LessThanOrEqual", "less than or equal"),
             new OperatorInfo("MatchRegex", "matches regex (.NET syntax)"),
+            new OperatorInfo("IsEmpty", "is empty"),
+            new OperatorInfo("IsNotEmpty", "is not empty"),
             new OperatorInfo("After", "after"),
             new OperatorInfo("Before", "before"),
             new OperatorInfo("NewerThan", "newer than"),
             new OperatorInfo("OlderThan", "older than"),
             new OperatorInfo("Weekday", "weekday")
         ];
+
+        /// <summary>
+        /// True for the operators that test whether a field has a value at all (IsEmpty,
+        /// IsNotEmpty). They take no target value, so a rule's TargetValue is ignored.
+        /// </summary>
+        public static bool IsValueless(string? op) => op is "IsEmpty" or "IsNotEmpty";
 
         /// <summary>
         /// Gets the appropriate operators for a given field type.

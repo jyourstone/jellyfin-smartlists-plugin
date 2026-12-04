@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using Jellyfin.Plugin.SmartLists.Core.Constants;
 using Jellyfin.Plugin.SmartLists.Core.Models;
 using Microsoft.Extensions.Logging;
 
@@ -176,12 +177,19 @@ namespace Jellyfin.Plugin.SmartLists.Core.QueryEngine.Prefilters
 
         /// <summary>
         /// Central pushdown gates that apply regardless of field: negative operators only ride
-        /// resolvers that prove an exact complement, and MatchRegex never rides when its
-        /// pattern matches the empty string (empty-list semantics test against "").
+        /// resolvers that prove an exact complement, MatchRegex never rides when its
+        /// pattern matches the empty string (empty-list semantics test against ""), and
+        /// IsEmpty/IsNotEmpty never ride at all.
         /// </summary>
         private static bool IsEligible(Expression expression, out bool requiresNegativeSupport)
         {
             requiresNegativeSupport = IsNegativeOperator(expression.Operator);
+
+            // No value to look up, and a set built from stored values cannot express "has none"
+            if (Operators.IsValueless(expression.Operator))
+            {
+                return false;
+            }
 
             if (string.Equals(expression.Operator, "MatchRegex", StringComparison.Ordinal)
                 && PrefilterStringMatcher.RegexMatchesEmptyOrIsInvalid(expression.TargetValue))

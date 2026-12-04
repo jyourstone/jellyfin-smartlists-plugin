@@ -87,8 +87,8 @@
         } else {
             // Fallback to the old logic if FieldOperators is not available
             // Define common operator sets to avoid duplication
-            const stringListOperators = ['Equal', 'NotEqual', 'Contains', 'NotContains', 'IsIn', 'IsNotIn', 'MatchRegex'];
-            const stringOperators = ['Equal', 'NotEqual', 'Contains', 'NotContains', 'IsIn', 'IsNotIn', 'MatchRegex'];
+            const stringListOperators = ['Equal', 'NotEqual', 'Contains', 'NotContains', 'IsIn', 'IsNotIn', 'MatchRegex', 'IsEmpty', 'IsNotEmpty'];
+            const stringOperators = ['Equal', 'NotEqual', 'Contains', 'NotContains', 'IsIn', 'IsNotIn', 'MatchRegex', 'IsEmpty', 'IsNotEmpty'];
             const numericOperators = ['Equal', 'NotEqual', 'GreaterThan', 'LessThan', 'GreaterThanOrEqual', 'LessThanOrEqual'];
             const booleanOperators = ['Equal', 'NotEqual'];
 
@@ -181,6 +181,22 @@
         const operatorSelect = ruleRow ? ruleRow.querySelector('.rule-operator-select') : null;
         const currentOperator = operatorValue || (operatorSelect ? operatorSelect.value : '');
         const isMultiValueOperator = SmartLists.MULTI_VALUE_OPERATORS.indexOf(currentOperator) !== -1;
+
+        // "is empty" / "is not empty" take no value: hide the container, and leave an empty
+        // hidden input in it so everything that reads .rule-value-input still finds one.
+        // A field change renders with the previous field's operator, which the new field may
+        // not have - it then gets its normal input back.
+        const fieldOperators = (SmartLists.availableFields.FieldOperators || {})[fieldValue];
+        const isValuelessOperator = SmartLists.VALUELESS_OPERATORS.indexOf(currentOperator) !== -1 &&
+            (!fieldOperators || fieldOperators.indexOf(currentOperator) !== -1);
+        valueContainer.style.display = isValuelessOperator ? 'none' : '';
+        if (isValuelessOperator) {
+            const emptyValueInput = document.createElement('input');
+            emptyValueInput.type = 'hidden';
+            emptyValueInput.className = 'rule-value-input';
+            valueContainer.appendChild(emptyValueInput);
+            return;
+        }
 
         if (isMultiValueOperator) {
             // Create tag-based input for IsIn/IsNotIn operators
@@ -2764,7 +2780,7 @@
                     targetValue = rule.querySelector('.rule-value-input').value;
                 }
 
-                if (memberName && operator && targetValue) {
+                if (memberName && operator && (targetValue || SmartLists.VALUELESS_OPERATORS.indexOf(operator) !== -1)) {
                     const expression = { MemberName: memberName, Operator: operator, TargetValue: targetValue };
 
                     const runtimeUnitSelect = rule.querySelector('.rule-runtime-unit');

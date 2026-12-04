@@ -1282,4 +1282,101 @@ public class EngineOperatorTests
     {
         Assert.Throws<ArgumentException>(() => Compile("NoSuchField", "Equal", "x"));
     }
+
+    // ---------------------------------------------------------------------------------------
+    // IsEmpty / IsNotEmpty - text and list fields; the target value is ignored
+    // ---------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// A text field is empty when it is "" or whitespace only. IsNotEmpty is the exact negation.
+    /// </summary>
+    [Theory]
+    [InlineData("", true)]
+    [InlineData("   ", true)]
+    [InlineData("PG-13", false)]
+    public void CompileRule_StringIsEmpty_MatchesBlankValues(string rating, bool expected)
+    {
+        var item = new Operand("item") { OfficialRating = rating };
+
+        Assert.Equal(expected, Compile("OfficialRating", "IsEmpty", string.Empty)(item));
+        Assert.Equal(!expected, Compile("OfficialRating", "IsNotEmpty", "ignored")(item));
+    }
+
+    /// <summary>
+    /// A list is empty when it holds no value. Blank entries do not count as values: Jellyfin
+    /// stores a trailing separator on some items' studios, which arrives here as a "" entry.
+    /// </summary>
+    [Theory]
+    [InlineData(new string[0], true)]
+    [InlineData(new[] { "" }, true)]
+    [InlineData(new[] { "Pixar", "" }, false)]
+    [InlineData(new[] { "Pixar" }, false)]
+    public void CompileRule_ListIsEmpty_IgnoresBlankEntries(string[] studios, bool expected)
+    {
+        var item = new Operand("item") { Studios = [.. studios] };
+
+        Assert.Equal(expected, Compile("Studios", "IsEmpty", string.Empty)(item));
+        Assert.Equal(!expected, Compile("Studios", "IsNotEmpty", string.Empty)(item));
+    }
+
+    /// <summary>
+    /// A rule saved without any TargetValue (hand-written JSON) deserializes to null.
+    /// </summary>
+    [Fact]
+    public void CompileRule_IsEmpty_AcceptsNullTargetValue()
+    {
+        Assert.True(Compile("Studios", "IsEmpty", null!)(new Operand("item")));
+        Assert.True(Compile("Overview", "IsEmpty", null!)(new Operand("item")));
+    }
+
+    /// <summary>
+    /// With parent values included, the field is empty only when the item AND its parents have
+    /// nothing (IsEmpty combines like a negative operator); IsNotEmpty needs just one of them.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    public void CompileRule_ListIsEmpty_WithParentValues_NeedsEveryFieldEmpty(bool ownGenres, bool parentGenres, bool expectedEmpty)
+    {
+        var item = new Operand("item") { Genres = ownGenres ? ["Rock"] : [], ParentGenres = parentGenres ? ["Pop"] : [] };
+
+        Assert.Equal(expectedEmpty, Compile(new Expression("Genres", "IsEmpty", string.Empty) { IncludeParentGenres = true })(item));
+        Assert.Equal(!expectedEmpty, Compile(new Expression("Genres", "IsNotEmpty", string.Empty) { IncludeParentGenres = true })(item));
+    }
+
+    /// <summary>
+    /// "Only parent" looks at the parents alone, so the item's own values do not fill it.
+    /// </summary>
+    [Fact]
+    public void CompileRule_ListIsEmpty_OnlyParent_IgnoresTheItemsOwnValues()
+    {
+        var item = new Operand("item") { Genres = ["Rock"], ParentGenres = [] };
+        var rule = new Expression("Genres", "IsEmpty", string.Empty) { IncludeParentGenres = true, OnlyParentGenres = true };
+
+        Assert.True(Compile(rule)(item));
+    }
+
+    /// <summary>
+    /// The pair is offered on text and list fields only.
+    /// </summary>
+    [Theory]
+    [InlineData("Studios", true)]
+    [InlineData("Collections", true)]
+    [InlineData("Actors", true)]
+    [InlineData("Overview", true)]
+    [InlineData("TmdbId", true)]
+    [InlineData("ProductionYear", false)]
+    [InlineData("ReleaseDate", false)]
+    [InlineData("IsFavorite", false)]
+    [InlineData("SimilarTo", false)]
+    [InlineData("Resolution", false)]
+    public void FieldOperators_OfferIsEmptyOnTextAndListFieldsOnly(string field, bool offered)
+    {
+        var operators = Jellyfin.Plugin.SmartLists.Core.Constants.Operators.GetOperatorsForField(field);
+
+        Assert.Equal(offered, operators.Contains("IsEmpty"));
+        Assert.Equal(offered, operators.Contains("IsNotEmpty"));
+    }
 }

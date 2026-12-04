@@ -393,6 +393,7 @@ The **JSON name** column shows the value used for `Operator` when [editing list 
 | **contains** / **not contains** | `Contains` / `NotContains` | Partial text match |
 | **is in** / **is not in** | `IsIn` / `IsNotIn` | Match any of multiple values (semicolon-separated) |
 | **matches regex** | `MatchRegex` | Pattern matching using .NET regex syntax |
+| **is empty** / **is not empty** | `IsEmpty` / `IsNotEmpty` | The field has no value / has a value. No value to enter |
 
 ### List Operators
 
@@ -405,10 +406,14 @@ For list fields (Genres, Studios, Tags, Actors, Directors, Collections, Playlist
 | **contains** / **not contains** | `Contains` / `NotContains` | Any entry in the list contains the text (partial match) |
 | **is in** / **is not in** | `IsIn` / `IsNotIn` | Any entry in the list matches one of the semicolon-separated values |
 | **matches regex** | `MatchRegex` | Any entry in the list matches the regex pattern |
+| **is empty** / **is not empty** | `IsEmpty` / `IsNotEmpty` | The list has no entries / has at least one. No value to enter |
 
 !!! tip "Equals vs Contains on list fields"
     - **Studios equals "Marvel"** — matches items with a studio named exactly "Marvel", even if other studios are also listed
     - **Studios contains "Marvel"** — also matches partial names such as "Marvel Studios" and "Marvel Entertainment"
+
+!!! tip "Finding missing metadata"
+    **is empty** finds items a field has no value for, such as **Studios is empty** or **TMDb ID is empty**. With a [parent metadata option](#parent-metadata-options) that includes parents, Genres, Studios and Tags count as empty only when the item and its parents all have none. See the [examples](../examples/common-use-cases.md#finding-missing-metadata).
 
 ### Numeric Operators
 

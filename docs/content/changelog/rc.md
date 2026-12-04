@@ -18,6 +18,7 @@ itself (`v10.10.10.0-rc3`), which is the scheme used before the number moved int
 **Features**
 
 - Add **Available Audio Codecs** and **Available Audio Profiles** rules to find formats such as TrueHD, Dolby Atmos, and DTS:X on any audio track ([Audio fields](../user-guide/fields-and-operators.md#available-audio-codecs-and-available-audio-profiles)).
+- New **is empty** and **is not empty** operators for text and list fields, to find items with missing metadata, for example movies without a studio ([Finding Missing Metadata](../examples/common-use-cases.md#finding-missing-metadata), [#585](https://github.com/jyourstone/jellyfin-smartlists-plugin/issues/585)).
 
 
 ## v12.3.0.2-rc
