@@ -1911,6 +1911,10 @@ namespace Jellyfin.Plugin.SmartLists.Core
         /// <returns>True if collections match the rule, false otherwise</returns>
         private static bool DoesCollectionMatchRule(List<string> collections, Expression expr)
         {
+            // "is not empty" has no target value: being in any collection is the match
+            if (expr.Operator == "IsNotEmpty")
+                return !Engine.HasNoValues(collections);
+
             if (string.IsNullOrEmpty(expr.TargetValue))
                 return false;
 

@@ -461,6 +461,16 @@ Rule Group 1: Genre is in "Action;Comedy;Drama", Playback Status = Unplayed
 
 Both produce the same result, but the second is simpler to maintain.
 
+### Finding Missing Metadata
+
+Use **is empty** to find items that have no value in a field, and **is not empty** for the opposite. Neither needs a value:
+
+- **No studio**: Studios is empty
+- **Unidentified movies**: TMDb ID is empty
+- **Missing description**: Overview is empty
+- **Not in any collection**: Collection name is empty
+- **Has subtitles**: Subtitle Languages is not empty
+
 ### Filtering by Weekday
 
 Use the **weekday** operator to filter by day of week:

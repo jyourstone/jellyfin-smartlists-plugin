@@ -154,6 +154,34 @@ public class RuleGroupTrackingTests
         Assert.All(promos, e => Assert.Equal([1], list.ItemGroupMappings[e.Id]));
     }
 
+    // "Collections is not empty" is a positive match on the series, so the series is expanded the
+    // way "Collections equals X" expands it; a series in no collection is left alone. The cheap
+    // Name rule puts the list on the two-phase path, where a series is judged by its Collections
+    // rules alone, and the lone Collections rule keeps it on the simple path.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Expansion_CollectionsIsNotEmpty_ExpandsSeriesThatAreInAnyCollection(bool withCheapRule)
+    {
+        var cache = new RefreshQueueService.RefreshCache();
+        var (identsShow, idents) = SeriesInCollection(cache, "Idents", 2);
+        var looseShow = TestItems.Show("Loose Show");
+        TestLibraryManager.ItemListByParentId[looseShow.Id] = [TestItems.Ep(looseShow.Name, 1, 1, show: looseShow)];
+
+        var block = new ExpressionSet
+        {
+            Expressions = [new Expression("Collections", "IsNotEmpty", string.Empty) { IncludeEpisodesWithinSeries = true }],
+        };
+        if (withCheapRule)
+        {
+            block.Expressions.Add(new Expression("Name", "MatchRegex", "."));
+        }
+
+        var result = Filter(MakeList(MediaTypeConstants.Episode, trackRuleGroups: false, block), cache, identsShow, looseShow);
+
+        Assert.Equal(idents.Select(e => e.Id).Order(), result.Order());
+    }
+
     // E02 of the Idents series passes only the Promos group's name rule, and only because the
     // Collections rule is skipped for expanded episodes. Its series is not in Promos, so it must not
     // map to that group - it would join the wrong bumper pool or use the wrong group's Max Items.

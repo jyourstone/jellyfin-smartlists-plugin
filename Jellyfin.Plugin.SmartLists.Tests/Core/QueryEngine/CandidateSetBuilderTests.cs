@@ -62,6 +62,23 @@ public class CandidateSetBuilderTests
         }
     }
 
+    /// <summary>
+    /// "Has no value" cannot be expressed as a set of stored values, so the pair never rides
+    /// a prefilter - not even on a resolver that supports negative operators.
+    /// </summary>
+    [Theory]
+    [InlineData("IsEmpty")]
+    [InlineData("IsNotEmpty")]
+    public void Build_ValuelessOperator_NeverReachesAResolver(string op)
+    {
+        var resolver = new FakeResolver(new() { ["Tags"] = [A] }, supportsNegativeOperators: true);
+
+        var result = new CandidateSetBuilder([resolver]).Build([Set(Rule("Tags", op, string.Empty))], Context());
+
+        Assert.Null(result);
+        Assert.Equal(0, resolver.CallCount);
+    }
+
     [Fact]
     public void Build_WithNoResolvers_ReturnsNull()
     {

@@ -422,13 +422,13 @@ namespace Jellyfin.Plugin.SmartLists.Core.QueryEngine
                 })
                 .ToList();
 
-            // Determine if this is a negative operator
-            bool isNegativeOperator = r.Operator == "NotEqual" || r.Operator == "NotContains" || r.Operator == "IsNotIn";
+            // The negative operators need every field to pass, and so does IsEmpty: the combined
+            // value is empty only when each field is.
+            bool combineWithAnd = r.Operator == "NotEqual" || r.Operator == "NotContains" || r.Operator == "IsNotIn" || r.Operator == "IsEmpty";
 
-            if (isNegativeOperator)
+            if (combineWithAnd)
             {
-                // For negative operators: Use AND logic
-                logger?.LogDebug("SmartLists building combined {Fields} expression with AND logic for negative operator {Operator}", string.Join(", ", fieldNames), r.Operator);
+                logger?.LogDebug("SmartLists building combined {Fields} expression with AND logic for operator {Operator}", string.Join(", ", fieldNames), r.Operator);
                 return expressions.Aggregate(System.Linq.Expressions.Expression.AndAlso);
             }
             else
@@ -989,6 +989,12 @@ namespace Jellyfin.Plugin.SmartLists.Core.QueryEngine
                     var targetValueConstant2 = System.Linq.Expressions.Expression.Constant(r.TargetValue, typeof(string));
                     var isNotInCall = System.Linq.Expressions.Expression.Call(isNotInMethod, left, targetValueConstant2);
                     return System.Linq.Expressions.Expression.Not(isNotInCall);
+                case "IsEmpty":
+                case "IsNotEmpty":
+                    var isBlankMethod = typeof(string).GetMethod(nameof(string.IsNullOrWhiteSpace), [typeof(string)]);
+                    if (isBlankMethod == null) throw new InvalidOperationException("String.IsNullOrWhiteSpace method not found");
+                    var isBlankCall = System.Linq.Expressions.Expression.Call(isBlankMethod, left);
+                    return r.Operator == "IsEmpty" ? isBlankCall : System.Linq.Expressions.Expression.Not(isBlankCall);
                 default:
                     logger?.LogError("SmartLists unsupported string operator '{Operator}' for field '{Field}'", r.Operator, r.MemberName);
                     throw new ArgumentException($"Operator '{r.Operator}' is not supported for string field '{r.MemberName}'");
@@ -1579,6 +1585,14 @@ namespace Jellyfin.Plugin.SmartLists.Core.QueryEngine
                 return System.Linq.Expressions.Expression.Call(method, left, right);
             }
 
+            if (Operators.IsValueless(r.Operator))
+            {
+                var method = typeof(Engine).GetMethod(nameof(HasNoValues), System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+                if (method == null) throw new InvalidOperationException("Engine.HasNoValues method not found");
+                var hasNoValuesCall = System.Linq.Expressions.Expression.Call(method, left);
+                return r.Operator == "IsEmpty" ? hasNoValuesCall : System.Linq.Expressions.Expression.Not(hasNoValuesCall);
+            }
+
             var supportedOperators = Operators.GetOperatorsForField(r.MemberName);
             var supportedOperatorsString = string.Join(", ", supportedOperators);
             logger?.LogError("SmartLists unsupported operator '{Operator}' for string IEnumerable field '{Field}'", r.Operator, r.MemberName);
@@ -1752,6 +1766,15 @@ namespace Jellyfin.Plugin.SmartLists.Core.QueryEngine
             return System.Linq.Expressions.Expression.Lambda<Func<T, bool>>(expr, paramUser).Compile();
         }
 
+        /// <summary>
+        /// True when the list holds no value at all. Blank entries do not count: Jellyfin stores
+        /// some lists with one (a trailing separator in an item's studios, for example).
+        /// </summary>
+        internal static bool HasNoValues(IEnumerable<string> list)
+        {
+            return list == null || list.All(string.IsNullOrWhiteSpace);
+        }
+
         internal static bool AnyItemContains(IEnumerable<string> list, string value)
         {
             if (list == null) return false;
@@ -1873,19 +1896,27 @@ namespace Jellyfin.Plugin.SmartLists.Core.QueryEngine
                 throw new ArgumentException($"Invalid regex pattern '{pattern}': {ex.Message}", ex);
             }
 
-            // Convert to list to check if empty and iterate
-            var listItems = list.ToList();
-
-            // If the list is empty, check if the regex matches an empty string
-            // This handles cases like ^$ which should match items with no tags/genres/etc.
-            if (listItems.Count == 0)
+            // Blank entries are not values (see HasNoValues). Left in, "^$" would match every item
+            // carrying one instead of only the items with no value.
+            // RegexIsMatch converts a match timeout into a descriptive ArgumentException.
+            var hasValue = false;
+            foreach (var entry in list)
             {
-                return RegexIsMatch(regex, string.Empty);
+                if (string.IsNullOrWhiteSpace(entry))
+                {
+                    continue;
+                }
+
+                hasValue = true;
+                if (RegexIsMatch(regex, entry))
+                {
+                    return true;
+                }
             }
 
-            // Otherwise, check if any item in the list matches the regex.
-            // RegexIsMatch converts a match timeout into a descriptive ArgumentException.
-            return listItems.Any(s => s != null && RegexIsMatch(regex, s));
+            // No value at all: test the pattern against the empty string, so that ^$ matches
+            // items with no tags/genres/etc.
+            return !hasValue && RegexIsMatch(regex, string.Empty);
         }
 
         /// <summary>
