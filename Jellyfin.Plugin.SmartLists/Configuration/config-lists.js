@@ -1837,6 +1837,8 @@
                         if (rule.MemberName === 'RuntimeMinutes') {
                             value = value + ' ' + (String(rule.RuntimeUnit).toLowerCase() === 'seconds' ? 'seconds' : 'minutes');
                         }
+                        // "is empty" / "is not empty" have no value to show
+                        const valueText = SmartLists.VALUELESS_OPERATORS.indexOf(rule.Operator) !== -1 ? '' : ' "' + SmartLists.escapeHtml(value) + '"';
 
                         // Check if this rule has a specific user and resolve username
                         // Skip showing user info on user pages since users only see their own playlists
@@ -1940,7 +1942,7 @@
                         }
 
                         rulesHtml += '<span style="font-family: monospace; background: var(--jf-palette-background-paper); border: 1px solid var(--jf-palette-divider); padding: 4px 4px; border-radius: 3px;">';
-                        rulesHtml += SmartLists.escapeHtml(fieldName) + ' ' + SmartLists.escapeHtml(operator) + (SmartLists.VALUELESS_OPERATORS.indexOf(rule.Operator) !== -1 ? '' : ' "' + SmartLists.escapeHtml(value) + '"') + SmartLists.escapeHtml(userInfo) + SmartLists.escapeHtml(nextUnwatchedInfo) + SmartLists.escapeHtml(unknownDateInfo) + SmartLists.escapeHtml(collectionsInfo) + SmartLists.escapeHtml(tagsInfo) + SmartLists.escapeHtml(studiosInfo) + SmartLists.escapeHtml(genresInfo) + SmartLists.escapeHtml(isFavoriteInfo) + SmartLists.escapeHtml(audioLanguagesInfo) + SmartLists.escapeHtml(similarityInfo);
+                        rulesHtml += SmartLists.escapeHtml(fieldName) + ' ' + SmartLists.escapeHtml(operator) + valueText + SmartLists.escapeHtml(userInfo) + SmartLists.escapeHtml(nextUnwatchedInfo) + SmartLists.escapeHtml(unknownDateInfo) + SmartLists.escapeHtml(collectionsInfo) + SmartLists.escapeHtml(tagsInfo) + SmartLists.escapeHtml(studiosInfo) + SmartLists.escapeHtml(genresInfo) + SmartLists.escapeHtml(isFavoriteInfo) + SmartLists.escapeHtml(audioLanguagesInfo) + SmartLists.escapeHtml(similarityInfo);
                         rulesHtml += '</span>';
                     }
 

@@ -183,12 +183,8 @@
         const isMultiValueOperator = SmartLists.MULTI_VALUE_OPERATORS.indexOf(currentOperator) !== -1;
 
         // "is empty" / "is not empty" take no value: hide the container, and leave an empty
-        // hidden input in it so everything that reads .rule-value-input still finds one.
-        // A field change renders with the previous field's operator, which the new field may
-        // not have - it then gets its normal input back.
-        const fieldOperators = (SmartLists.availableFields.FieldOperators || {})[fieldValue];
-        const isValuelessOperator = SmartLists.VALUELESS_OPERATORS.indexOf(currentOperator) !== -1 &&
-            (!fieldOperators || fieldOperators.indexOf(currentOperator) !== -1);
+        // hidden input in it so everything that reads .rule-value-input still finds one
+        const isValuelessOperator = SmartLists.VALUELESS_OPERATORS.indexOf(currentOperator) !== -1;
         valueContainer.style.display = isValuelessOperator ? 'none' : '';
         if (isValuelessOperator) {
             const emptyValueInput = document.createElement('input');
@@ -1353,8 +1349,9 @@
                 explicitValue = '';
             }
 
-            SmartLists.setValueInput(newField, valueContainer, operatorSelect.value, explicitValue);
+            // Operators first: the value input is rendered for the operator the new field keeps
             SmartLists.updateOperatorOptions(newField, operatorSelect);
+            SmartLists.setValueInput(newField, valueContainer, operatorSelect.value, explicitValue);
 
             // Update the stored previous field for next change
             fieldSelect.setAttribute('data-previous-field', newField);
@@ -1949,8 +1946,9 @@
                         explicitValue = '';
                     }
 
-                    SmartLists.setValueInput(newField, valueContainer, operatorSelect.value, explicitValue);
+                    // Operators first: the value input is rendered for the operator the new field keeps
                     SmartLists.updateOperatorOptions(newField, operatorSelect);
+                    SmartLists.setValueInput(newField, valueContainer, operatorSelect.value, explicitValue);
 
                     // Update the stored previous field for next change
                     fieldSelect.setAttribute('data-previous-field', newField);
@@ -3075,7 +3073,8 @@
                 operatorSelect.value = expression.Operator;
             }
 
-            if (valueContainer && expression.TargetValue !== undefined) {
+            // A valueless rule may come without a TargetValue at all; its value input still has to be hidden
+            if (valueContainer && (expression.TargetValue !== undefined || SmartLists.VALUELESS_OPERATORS.indexOf(expression.Operator) !== -1)) {
                 SmartLists.setValueInput(actualMemberName, valueContainer, expression.Operator, expression.TargetValue, expression.RuntimeUnit || 'minutes');
             }
 

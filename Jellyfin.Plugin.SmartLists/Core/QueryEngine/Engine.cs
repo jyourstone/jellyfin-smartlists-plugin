@@ -422,14 +422,13 @@ namespace Jellyfin.Plugin.SmartLists.Core.QueryEngine
                 })
                 .ToList();
 
-            // Determine if this is a negative operator. IsEmpty counts as one: the combined
-            // value is empty only when every field is.
-            bool isNegativeOperator = r.Operator == "NotEqual" || r.Operator == "NotContains" || r.Operator == "IsNotIn" || r.Operator == "IsEmpty";
+            // The negative operators need every field to pass, and so does IsEmpty: the combined
+            // value is empty only when each field is.
+            bool combineWithAnd = r.Operator == "NotEqual" || r.Operator == "NotContains" || r.Operator == "IsNotIn" || r.Operator == "IsEmpty";
 
-            if (isNegativeOperator)
+            if (combineWithAnd)
             {
-                // For negative operators: Use AND logic
-                logger?.LogDebug("SmartLists building combined {Fields} expression with AND logic for negative operator {Operator}", string.Join(", ", fieldNames), r.Operator);
+                logger?.LogDebug("SmartLists building combined {Fields} expression with AND logic for operator {Operator}", string.Join(", ", fieldNames), r.Operator);
                 return expressions.Aggregate(System.Linq.Expressions.Expression.AndAlso);
             }
             else
@@ -1773,7 +1772,7 @@ namespace Jellyfin.Plugin.SmartLists.Core.QueryEngine
         /// </summary>
         internal static bool HasNoValues(IEnumerable<string> list)
         {
-            return list == null || !list.Any(s => !string.IsNullOrWhiteSpace(s));
+            return list == null || list.All(string.IsNullOrWhiteSpace);
         }
 
         internal static bool AnyItemContains(IEnumerable<string> list, string value)

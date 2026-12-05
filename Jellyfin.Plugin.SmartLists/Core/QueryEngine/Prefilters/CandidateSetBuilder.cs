@@ -185,7 +185,7 @@ namespace Jellyfin.Plugin.SmartLists.Core.QueryEngine.Prefilters
         {
             requiresNegativeSupport = IsNegativeOperator(expression.Operator);
 
-            // No value to look up, and a set built from stored values cannot express "has none"
+            // No value to look up in the stored values the resolvers query
             if (Operators.IsValueless(expression.Operator))
             {
                 return false;

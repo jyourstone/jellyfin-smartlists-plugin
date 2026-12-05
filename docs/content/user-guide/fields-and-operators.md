@@ -413,7 +413,7 @@ For list fields (Genres, Studios, Tags, Actors, Directors, Collections, Playlist
     - **Studios contains "Marvel"** — also matches partial names such as "Marvel Studios" and "Marvel Entertainment"
 
 !!! tip "Finding missing metadata"
-    **is empty** finds items a field has no value for, such as **Studios is empty** or **TMDb ID is empty**. With a [parent metadata option](#parent-metadata-options) that includes parents, Genres, Studios and Tags count as empty only when the item and its parents all have none. See the [examples](../examples/common-use-cases.md#finding-missing-metadata).
+    **is empty** finds items a field has no value for, such as **Studios is empty** or **TMDb ID is empty**. With a [parent metadata option](#parent-metadata-options) that includes parents, Genres, Studios and Tags count as empty only when the item and its parents all have none. A field that does not apply to an item is empty too, so **Album is empty** matches every movie. See the [examples](../examples/common-use-cases.md#finding-missing-metadata).
 
 ### Numeric Operators
 
