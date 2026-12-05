@@ -1897,19 +1897,27 @@ namespace Jellyfin.Plugin.SmartLists.Core.QueryEngine
                 throw new ArgumentException($"Invalid regex pattern '{pattern}': {ex.Message}", ex);
             }
 
-            // Convert to list to check if empty and iterate
-            var listItems = list.ToList();
-
-            // If the list is empty, check if the regex matches an empty string
-            // This handles cases like ^$ which should match items with no tags/genres/etc.
-            if (listItems.Count == 0)
+            // Blank entries are not values (see HasNoValues). Left in, "^$" would match every item
+            // carrying one instead of only the items with no value.
+            // RegexIsMatch converts a match timeout into a descriptive ArgumentException.
+            var hasValue = false;
+            foreach (var entry in list)
             {
-                return RegexIsMatch(regex, string.Empty);
+                if (string.IsNullOrWhiteSpace(entry))
+                {
+                    continue;
+                }
+
+                hasValue = true;
+                if (RegexIsMatch(regex, entry))
+                {
+                    return true;
+                }
             }
 
-            // Otherwise, check if any item in the list matches the regex.
-            // RegexIsMatch converts a match timeout into a descriptive ArgumentException.
-            return listItems.Any(s => s != null && RegexIsMatch(regex, s));
+            // No value at all: test the pattern against the empty string, so that ^$ matches
+            // items with no tags/genres/etc.
+            return !hasValue && RegexIsMatch(regex, string.Empty);
         }
 
         /// <summary>

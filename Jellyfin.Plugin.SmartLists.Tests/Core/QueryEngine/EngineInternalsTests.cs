@@ -159,15 +159,16 @@ public class EngineInternalsTests
     }
 
     /// <summary>
-    /// A list of one null is NOT an empty list: the empty-string fallback does not kick
-    /// in, and the null element is skipped, so "^$" finds nothing. A list containing an
-    /// actual empty string does match "^$" - via the normal element path.
+    /// Null and blank entries are not values. A list holding nothing else counts as empty
+    /// and takes the empty-string fallback; next to a real value they are skipped, so "^$"
+    /// does not match an item just because Jellyfin stored a blank entry in its list.
     /// </summary>
     [Fact]
-    public void AnyRegexMatch_NullElements_AreSkippedAndDoNotTriggerTheEmptyListFallback()
+    public void AnyRegexMatch_NullAndBlankElements_AreNotValues()
     {
-        Assert.False(Engine.AnyRegexMatch([null!], "^$"));
+        Assert.True(Engine.AnyRegexMatch([null!], "^$"));
         Assert.True(Engine.AnyRegexMatch([""], "^$"));
+        Assert.False(Engine.AnyRegexMatch(["Action", ""], "^$"));
         Assert.True(Engine.AnyRegexMatch([null!, "Action"], "^Action$"));
     }
 
