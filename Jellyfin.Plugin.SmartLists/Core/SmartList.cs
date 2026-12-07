@@ -1891,11 +1891,12 @@ namespace Jellyfin.Plugin.SmartLists.Core
         /// </summary>
         /// <param name="collections">The collections data to check</param>
         /// <returns>True if collections match any Collections rule, false otherwise</returns>
-        private bool DoCollectionsMatchRules(List<string> collections)
+        private bool DoCollectionsMatchRules(List<string> collections, bool skipSimilarToGroups = false)
         {
             // An empty list still goes to the rules: "is empty" matches it
             // Check if any collection matches any Collections rule
             return ExpressionSets?.Any(set =>
+                !(skipSimilarToGroups && set.Expressions?.Any(expr => expr.MemberName == "SimilarTo") == true) &&
                 set.Expressions?.Any(expr =>
                     expr.MemberName == "Collections" &&
                     DoesCollectionMatchRule(collections, expr)) == true) == true;
@@ -2698,7 +2699,7 @@ namespace Jellyfin.Plugin.SmartLists.Core
         /// <param name="logger">Logger for debugging</param>
         /// <returns>True if the series matches Collections rules, false otherwise</returns>
         private bool DoesSeriesMatchCollectionsRules(Series series,
-            Operand operand, ILogger? logger)
+            Operand operand, ILogger? logger, bool skipSimilarToGroups = false)
         {
             try
             {
@@ -2708,7 +2709,7 @@ namespace Jellyfin.Plugin.SmartLists.Core
                 var hasCollectionsInAnyGroup = ExpressionSets?.Any(set =>
                     set.Expressions?.Any(expr => expr.MemberName == "Collections") == true) == true;
 
-                bool matchesCollectionsRule = hasCollectionsInAnyGroup && DoCollectionsMatchRules(operand.Collections);
+                bool matchesCollectionsRule = hasCollectionsInAnyGroup && DoCollectionsMatchRules(operand.Collections, skipSimilarToGroups);
 
                 if (matchesCollectionsRule)
                 {
@@ -3491,10 +3492,10 @@ namespace Jellyfin.Plugin.SmartLists.Core
                                 {
                                     results.Add(item);
                                 }
-                                else if (groupReferenceMetadata == null && item is Series series && ShouldExpandEpisodesForCollections() && DoesSeriesMatchCollectionsRules(series, operand, logger))
+                                else if (item is Series series && ShouldExpandEpisodesForCollections() && DoesSeriesMatchCollectionsRules(series, operand, logger, skipSimilarToGroups: true))
                                 {
                                     // Same as the other two paths: a series failing the other rules still expands on its Collections rules.
-                                    // Not with a Similar To rule: expanded episodes are never scored, so the series has to pass it
+                                    // Not through a group with a Similar To rule: expanded episodes are never scored, so there the series has to pass it
                                     results.Add(item);
                                 }
                                 // Note: Series expansion logic is now handled in ExpandCollectionsBasedOnMediaType based on media type selection

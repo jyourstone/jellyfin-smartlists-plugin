@@ -230,6 +230,27 @@ public class RuleGroupTrackingTests
         Assert.Empty(result);
     }
 
+    // A Similar To rule in one group must not switch the expansion off for another group: the series
+    // fails both groups, but the Collections rule that expands it sits in the group without Similar To.
+    [Fact]
+    public void Expansion_SimilarToInAnotherGroup_DoesNotBlockTheCollectionsGroup()
+    {
+        var cache = new RefreshQueueService.RefreshCache();
+        var (identsShow, idents) = SeriesInCollection(cache, "Idents", 2);
+        identsShow.Genres = ["Comedy"];
+        idents[0].Tags = ["keep"];
+        var reference = TestItems.Show("Reference Show");
+        reference.Genres = ["Horror"];
+
+        var collectionBlock = SeriesCollectionBlock("Idents");
+        collectionBlock.Expressions.Add(new Expression("Tags", "Contains", "keep") { IncludeParentTags = true });
+        var similarBlock = new ExpressionSet { Expressions = [new Expression("SimilarTo", "Equal", reference.Name)] };
+
+        var result = Filter(MakeList(MediaTypeConstants.Episode, trackRuleGroups: false, collectionBlock, similarBlock), cache, identsShow, reference);
+
+        Assert.Equal([idents[0].Id], result);
+    }
+
     // E02 of the Idents series passes only the Promos group's name rule, and only because the
     // Collections rule is skipped for expanded episodes. Its series is not in Promos, so it must not
     // map to that group - it would join the wrong bumper pool or use the wrong group's Max Items.
