@@ -18,6 +18,15 @@ itself (`v10.10.10.0-rc3`), which is the scheme used before the number moved int
 **Features**
 
 - Add **Available Audio Codecs** and **Available Audio Profiles** rules to find formats such as TrueHD, Dolby Atmos, and DTS:X on any audio track ([Audio fields](../user-guide/fields-and-operators.md#available-audio-codecs-and-available-audio-profiles)).
+- New **is empty** and **is not empty** operators for text and list fields, to find items with missing metadata, for example movies without a studio ([Finding Missing Metadata](../examples/common-use-cases.md#finding-missing-metadata), [#585](https://github.com/jyourstone/jellyfin-smartlists-plugin/issues/585)).
+
+**Bug Fixes**
+
+- A **matches regex** rule for an empty value (`^$`) on Studios and other list fields also matched items that do have a value, because Jellyfin stores a blank entry on some of them. Blank entries are now ignored.
+- **Include episodes within series** on a **Collection name** rule now works per rule group ([Collection options](../user-guide/fields-and-operators.md#collection-name)). Three things were wrong before:
+    - A list with only slower rules, for example **Collection name** and **Series Name**, returned no episodes from a series that did not itself pass the other rules.
+    - With several rule groups, an episode could come in through a group whose collection its series is not in.
+    - A **Similar To** rule in the group was ignored for these episodes when the list also had a simple rule such as Name. Only episodes of similar series are returned now.
 
 
 ## v12.3.0.2-rc

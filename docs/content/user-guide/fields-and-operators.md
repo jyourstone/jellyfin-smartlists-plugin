@@ -318,7 +318,7 @@ Filter items based on Jellyfin collection membership.
 
 **Options:**
 
-- **Include episodes within series** (Playlists with Episodes, default: No) - Include individual episodes from series in collections.
+- **Include episodes within series** (Playlists with Episodes, default: No) - Include individual episodes from series in collections. The series is checked on the **Collection name** and **Similar To** rules of its rule group, and its episodes on the group's other rules. An episode only comes in through a rule group its series passes.
 
 !!! note "Collections of collections"
     The **Include collections only** checkbox from older versions has been replaced by the **Collection** [media type](media-types.md#container-media-types). Select it to include collection objects themselves, filtered either by their own metadata or by the items inside them.
@@ -393,6 +393,7 @@ The **JSON name** column shows the value used for `Operator` when [editing list 
 | **contains** / **not contains** | `Contains` / `NotContains` | Partial text match |
 | **is in** / **is not in** | `IsIn` / `IsNotIn` | Match any of multiple values (semicolon-separated) |
 | **matches regex** | `MatchRegex` | Pattern matching using .NET regex syntax |
+| **is empty** / **is not empty** | `IsEmpty` / `IsNotEmpty` | The field has no value / has a value. No value to enter |
 
 ### List Operators
 
@@ -405,10 +406,14 @@ For list fields (Genres, Studios, Tags, Actors, Directors, Collections, Playlist
 | **contains** / **not contains** | `Contains` / `NotContains` | Any entry in the list contains the text (partial match) |
 | **is in** / **is not in** | `IsIn` / `IsNotIn` | Any entry in the list matches one of the semicolon-separated values |
 | **matches regex** | `MatchRegex` | Any entry in the list matches the regex pattern |
+| **is empty** / **is not empty** | `IsEmpty` / `IsNotEmpty` | The list has no values / has at least one value. No value to enter |
 
 !!! tip "Equals vs Contains on list fields"
     - **Studios equals "Marvel"** — matches items with a studio named exactly "Marvel", even if other studios are also listed
     - **Studios contains "Marvel"** — also matches partial names such as "Marvel Studios" and "Marvel Entertainment"
+
+!!! tip "Finding missing metadata"
+    **is empty** finds items a field has no value for, such as **Studios is empty** or **TMDb ID is empty**. A [parent metadata option](#parent-metadata-options) applies here as well: with the parents also checked, Genres, Studios and Tags are empty only when the item and its parents all have none, and with only the parents checked, the item's own values are ignored. A field that does not apply to an item is empty too, so **Album is empty** matches every movie. See the [examples](../examples/common-use-cases.md#finding-missing-metadata).
 
 ### Numeric Operators
 

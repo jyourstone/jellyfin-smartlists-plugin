@@ -14,7 +14,7 @@ namespace Jellyfin.Plugin.SmartLists.Tests.Core.QueryEngine;
 /// - Extras enter pools via their owner chain (LibraryManagerHelper.FetchExtras), so a
 ///   candidate query over the main library can never return them - they are always kept.
 /// - Series must survive whenever Collections rules are present, so the
-///   DoesSeriesMatchCollectionsRules bypass can still see them.
+///   series expansion check (KeepSeriesForExpansion) can still see them.
 /// Everything else intersects with the candidate set normally.
 /// </summary>
 public class PrefilterExemptionTests

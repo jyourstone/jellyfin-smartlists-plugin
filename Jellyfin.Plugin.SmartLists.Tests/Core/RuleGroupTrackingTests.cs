@@ -18,10 +18,10 @@ namespace Jellyfin.Plugin.SmartLists.Tests.Core;
 /// group instead is what this replaced: a group whose rules all fail to compile is skipped in the
 /// merged pass, but alone in a SmartList it has no rules at all and matches everything.
 ///
-/// Episodes expanded from a Collections-matched Series skip the Collections rule in every group, so
-/// their mapping checks each group's Collections rule against the series instead. The expansion
-/// tests seed collection membership in the refresh cache and the series' episodes in
-/// <see cref="TestLibraryManager.ItemListByParentId"/>.
+/// With "include episodes within series" a series stands in for its episodes: it expands for the
+/// rule groups whose Collections and Similar To rules it passes, and its episodes match - and map -
+/// only through those groups, on their other rules. The expansion tests seed collection membership
+/// in the refresh cache and the series' episodes in <see cref="TestLibraryManager.ItemListByParentId"/>.
 /// </summary>
 public class RuleGroupTrackingTests
 {
@@ -154,11 +154,270 @@ public class RuleGroupTrackingTests
         Assert.All(promos, e => Assert.Equal([1], list.ItemGroupMappings[e.Id]));
     }
 
-    // E02 of the Idents series passes only the Promos group's name rule, and only because the
-    // Collections rule is skipped for expanded episodes. Its series is not in Promos, so it must not
-    // map to that group - it would join the wrong bumper pool or use the wrong group's Max Items.
+    // The valueless Collections operators judge the series like any other Collections rule: "is not
+    // empty" expands a series that is in a collection, "is empty" one that is in none. The cheap Name
+    // rule puts the list on the two-phase path; without it every rule is expensive. Both must expand
+    // the same series.
+    [Theory]
+    [InlineData("IsNotEmpty", false)]
+    [InlineData("IsNotEmpty", true)]
+    [InlineData("IsEmpty", false)]
+    [InlineData("IsEmpty", true)]
+    public void Expansion_ValuelessCollectionsRule_ExpandsTheSameSeriesOnBothPaths(string op, bool withCheapRule)
+    {
+        var cache = new RefreshQueueService.RefreshCache();
+        var (identsShow, idents) = SeriesInCollection(cache, "Idents", 2);
+        var looseShow = TestItems.Show("Loose Show");
+        var looseEpisode = TestItems.Ep(looseShow.Name, 1, 1, show: looseShow);
+        TestLibraryManager.ItemListByParentId[looseShow.Id] = [looseEpisode];
+
+        var block = new ExpressionSet
+        {
+            Expressions = [new Expression("Collections", op, string.Empty) { IncludeEpisodesWithinSeries = true }],
+        };
+        if (withCheapRule)
+        {
+            block.Expressions.Add(new Expression("Name", "MatchRegex", "."));
+        }
+
+        var result = Filter(MakeList(MediaTypeConstants.Episode, trackRuleGroups: false, block), cache, identsShow, looseShow);
+
+        var expected = op == "IsNotEmpty" ? idents.Select(e => e.Id) : [looseEpisode.Id];
+        Assert.Equal(expected.Order(), result.Order());
+    }
+
+    // A series is expanded on its Collections rules alone and its episodes are then checked against
+    // the rest. The series has no tag of its own, so judged by the whole group it would fail. A Tags
+    // rule that also checks parents is expensive: without the cheap Name rule every rule is, and the
+    // list takes the expensive-only path.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Expansion_SeriesFailingAnotherExpensiveRule_StillExpandsOnEveryPath(bool withCheapRule)
+    {
+        var cache = new RefreshQueueService.RefreshCache();
+        var (identsShow, idents) = SeriesInCollection(cache, "Idents", 2);
+        idents[0].Tags = ["keep"];
+
+        var block = SeriesCollectionBlock("Idents");
+        block.Expressions.Add(new Expression("Tags", "Contains", "keep") { IncludeParentTags = true });
+        if (withCheapRule)
+        {
+            block.Expressions.Add(new Expression("Name", "MatchRegex", "."));
+        }
+
+        var result = Filter(MakeList(MediaTypeConstants.Episode, trackRuleGroups: false, block), cache, identsShow);
+
+        Assert.Equal([idents[0].Id], result);
+    }
+
+    // Expanded episodes are never scored for similarity, so a group's Similar To rule is checked on the
+    // series: of two series in the collection only the similar one hands over its episodes. Same result
+    // with a cheap rule (two-phase path) and without (expensive-only path).
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Expansion_GroupWithSimilarTo_ExpandsOnlySimilarSeries(bool withCheapRule)
+    {
+        var cache = new RefreshQueueService.RefreshCache();
+        var (funnyShow, _) = SeriesInCollection(cache, "Idents", 2);
+        funnyShow.Genres = ["Comedy", "Family"];
+        var (scaryShow, scary) = SeriesInCollection(cache, "Idents", 2);
+        scaryShow.Genres = ["Horror", "Thriller"];
+        var reference = TestItems.Show("Reference Show");
+        reference.Genres = ["Horror", "Thriller"];
+
+        var block = SeriesCollectionBlock("Idents");
+        block.Expressions.Add(new Expression("SimilarTo", "Equal", reference.Name));
+        if (withCheapRule)
+        {
+            block.Expressions.Add(new Expression("Name", "MatchRegex", "."));
+        }
+
+        var result = Filter(MakeList(MediaTypeConstants.Episode, trackRuleGroups: false, block), cache, funnyShow, scaryShow, reference);
+
+        Assert.Equal(scary.Select(e => e.Id).Order(), result.Order());
+    }
+
+    // The series fails both groups in full but passes the Collections rule of the first, so it expands
+    // for that group only. E01 passes its tag rule. E02 passes the tag rule of the Similar To group,
+    // which the series is not similar enough for: it must not come in through that group.
     [Fact]
-    public void Tracking_ExpandedEpisode_NotMappedToGroupWhoseCollectionsRuleItsSeriesFails()
+    public void Expansion_EpisodeCannotMatchThroughASimilarToGroupItsSeriesFails()
+    {
+        var cache = new RefreshQueueService.RefreshCache();
+        var (identsShow, idents) = SeriesInCollection(cache, "Idents", 2);
+        identsShow.Genres = ["Comedy"];
+        idents[0].Tags = ["keep"];
+        idents[1].Tags = ["other"];
+        var reference = TestItems.Show("Reference Show");
+        reference.Genres = ["Horror"];
+
+        var collectionBlock = SeriesCollectionBlock("Idents");
+        collectionBlock.Expressions.Add(new Expression("Tags", "Contains", "keep") { IncludeParentTags = true });
+        var similarBlock = new ExpressionSet
+        {
+            Expressions =
+            [
+                new Expression("SimilarTo", "Equal", reference.Name),
+                new Expression("Tags", "Contains", "other") { IncludeParentTags = true },
+            ],
+        };
+
+        var result = Filter(MakeList(MediaTypeConstants.Episode, trackRuleGroups: false, collectionBlock, similarBlock), cache, identsShow, reference);
+
+        Assert.Equal([idents[0].Id], result);
+    }
+
+    // Rules in a group are ANDed: a series in only one of the group's two collections does not expand.
+    [Fact]
+    public void Expansion_GroupWithTwoCollectionsRules_NeedsTheSeriesInBoth()
+    {
+        var cache = new RefreshQueueService.RefreshCache();
+        var (identsOnlyShow, _) = SeriesInCollection(cache, "Idents", 1);
+        var (bothShow, both) = SeriesInCollection(cache, "Idents", 1);
+        var promos = new BoxSet { Id = Guid.NewGuid(), Name = "Promos" };
+        promos.SortName = promos.Name;
+        cache.AllCollections = [.. cache.AllCollections!, promos];
+        cache.CollectionDirectChildren[promos.Id] = [bothShow];
+
+        var block = SeriesCollectionBlock("Idents");
+        block.Expressions.Add(new Expression("Collections", "Equal", "Promos") { IncludeEpisodesWithinSeries = true });
+
+        var result = Filter(MakeList(MediaTypeConstants.Episode, trackRuleGroups: false, block), cache, identsOnlyShow, bothShow);
+
+        Assert.Equal(both.Select(e => e.Id), result);
+    }
+
+    // A Collections rule that cannot be evaluated (a broken regex) only takes its own group out: the
+    // series still expands for the other group, whichever comes first.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Expansion_GroupThatCannotBeEvaluated_DoesNotBlockTheOtherGroup(bool brokenGroupFirst)
+    {
+        var cache = new RefreshQueueService.RefreshCache();
+        var (identsShow, idents) = SeriesInCollection(cache, "Idents", 2);
+
+        var broken = new ExpressionSet
+        {
+            Expressions = [new Expression("Collections", "MatchRegex", "(") { IncludeEpisodesWithinSeries = true }],
+        };
+        ExpressionSet[] blocks = brokenGroupFirst ? [broken, SeriesCollectionBlock("Idents")] : [SeriesCollectionBlock("Idents"), broken];
+
+        var result = Filter(MakeList(MediaTypeConstants.Episode, trackRuleGroups: false, blocks), cache, identsShow);
+
+        Assert.Equal(idents.Select(e => e.Id).Order(), result.Order());
+    }
+
+    // The expansion check runs for every series, also in lists that have nothing to expand: a null
+    // entry among the rules (a hand-edited list file) must not make it throw and drop the series.
+    [Fact]
+    public void SeriesList_WithANullRuleEntry_StillReturnsMatchingSeries()
+    {
+        var drama = TestItems.Show("Drama Show");
+        drama.Genres = ["Drama"];
+        var comedy = TestItems.Show("Comedy Show");
+        comedy.Genres = ["Comedy"];
+
+        var block = new ExpressionSet { Expressions = [null!, new Expression("Genres", "Contains", "Drama")] };
+
+        var result = Filter(MakeList(MediaTypeConstants.Series, trackRuleGroups: false, block), drama, comedy);
+
+        Assert.Equal([drama.Id], result);
+    }
+
+    // Same null entry in an Episodes list with expansion on: the series is kept and then has to be
+    // replaced by its episodes, not left in the result as a series.
+    [Fact]
+    public void Expansion_WithANullRuleEntry_StillReplacesTheSeriesWithItsEpisodes()
+    {
+        var cache = new RefreshQueueService.RefreshCache();
+        var (identsShow, idents) = SeriesInCollection(cache, "Idents", 2);
+
+        var block = SeriesCollectionBlock("Idents");
+        block.Expressions.Insert(0, null!);
+
+        var result = Filter(MakeList(MediaTypeConstants.Episode, trackRuleGroups: false, block), cache, identsShow);
+
+        Assert.Equal(idents.Select(e => e.Id).Order(), result.Order());
+    }
+
+    /// <summary>A smart collection of collections, matched by their members, with episode expansion on.</summary>
+    private static SmartList MemberMatchedCollectionList(params ExpressionSet[] expressionSets)
+        => new(new SmartCollectionDto
+        {
+            Id = Guid.NewGuid().ToString(),
+            Name = "Member Matched List",
+            MediaTypes = [MediaTypeConstants.Collection, MediaTypeConstants.Episode],
+            MatchByMembers = true,
+            ExpressionSets = [.. expressionSets],
+        });
+
+    private static BoxSet BoxHolding(RefreshQueueService.RefreshCache cache, Series show)
+    {
+        var box = new BoxSet { Id = Guid.NewGuid(), Name = "Box" };
+        box.SortName = box.Name;
+        cache.AllCollections = [box];
+        cache.CollectionDirectChildren[box.Id] = [show];
+        return box;
+    }
+
+    // As a container member a series is still checked in full: passing a group without a Collections
+    // rule makes its container match, although the series expands for no group.
+    [Fact]
+    public void MatchByMembers_SeriesMemberPassingAGroupWithoutCollectionsRule_MatchesItsContainer()
+    {
+        var cache = new RefreshQueueService.RefreshCache();
+        var show = TestItems.Show("Tagged Show");
+        show.Tags = ["keep"];
+        var box = BoxHolding(cache, show);
+
+        var list = MemberMatchedCollectionList(
+            SeriesCollectionBlock("Idents"),
+            new ExpressionSet { Expressions = [new Expression("Tags", "Contains", "keep") { IncludeParentTags = true }] });
+
+        Assert.Equal([box.Id], Filter(list, cache, box));
+    }
+
+    // A member series is checked in full, not as a stand-in for its episodes: in the collection but
+    // without the tag, it passes no rule group, so its container does not match. Same with a cheap
+    // rule (two-phase path) and without.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MatchByMembers_SeriesMemberPassingOnlyTheCollectionsRule_DoesNotMatchItsContainer(bool withCheapRule)
+    {
+        var cache = new RefreshQueueService.RefreshCache();
+        var box = BoxHolding(cache, TestItems.Show("Untagged Show"));
+
+        var block = SeriesCollectionBlock("Box");
+        block.Expressions.Add(new Expression("Tags", "Contains", "keep") { IncludeParentTags = true });
+        if (withCheapRule)
+        {
+            block.Expressions.Add(new Expression("Name", "MatchRegex", "."));
+        }
+
+        Assert.Empty(Filter(MemberMatchedCollectionList(block), cache, box));
+    }
+
+    // The container takes its rule group from the series member, so the member's group has to be
+    // recorded: without it the per-group limit drops the container.
+    [Fact]
+    public void MatchByMembers_ContainerMatchedThroughASeriesMember_KeepsItsRuleGroup()
+    {
+        var cache = new RefreshQueueService.RefreshCache();
+        var box = BoxHolding(cache, TestItems.Show("Boxed Show"));
+
+        var list = MemberMatchedCollectionList(SeriesCollectionBlock("Box", maxItems: 5));
+
+        Assert.Equal([box.Id], Filter(list, cache, box));
+    }
+
+    // E02 of the Idents series passes only the Promos group's name rule. Its series is not in Promos,
+    // so it does not match at all - it used to slip in through that group's skipped Collections rule.
+    [Fact]
+    public void Expansion_EpisodeCannotMatchThroughAGroupWhoseCollectionsRuleItsSeriesFails()
     {
         var cache = new RefreshQueueService.RefreshCache();
         var (identsShow, idents) = SeriesInCollection(cache, "Idents", 2);
@@ -174,8 +433,9 @@ public class RuleGroupTrackingTests
 
         var list = MakeList(MediaTypeConstants.Episode, trackRuleGroups: true, CollectionAndName("Idents", "E01"), CollectionAndName("Promos", "E02"));
 
-        Filter(list, cache, identsShow);
+        var result = Filter(list, cache, identsShow);
 
+        Assert.Equal([idents[0].Id], result);
         Assert.Equal([0], list.ItemGroupMappings[idents[0].Id]);
         Assert.False(list.ItemGroupMappings.ContainsKey(idents[1].Id));
     }

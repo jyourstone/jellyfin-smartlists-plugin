@@ -151,6 +151,8 @@
     // Constants for operators
     SmartLists.RELATIVE_DATE_OPERATORS = ['NewerThan', 'OlderThan'];
     SmartLists.MULTI_VALUE_OPERATORS = ['IsIn', 'IsNotIn'];
+    // Operators that take no value (must match Operators.IsValueless on the server)
+    SmartLists.VALUELESS_OPERATORS = ['IsEmpty', 'IsNotEmpty'];
 
     // Global state - availableFields is populated by loadAndPopulateFields
     SmartLists.availableFields = {};

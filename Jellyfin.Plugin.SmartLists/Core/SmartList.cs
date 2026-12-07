@@ -60,6 +60,9 @@ namespace Jellyfin.Plugin.SmartLists.Core
         // Item-to-group mappings for per-group limiting (populated during filtering when per-group MaxItems are set)
         private readonly ConcurrentDictionary<Guid, List<int>> _itemGroupMappings = new();
 
+        // Episode expansion, per filter run: the rule groups each series kept for expansion expands for
+        private readonly ConcurrentDictionary<Guid, List<int>> _seriesExpansionGroups = new();
+
         /// <summary>
         /// Rule group indices each returned item matched, valid after <see cref="FilterPlaylistItems"/>
         /// returns. Populated only while group tracking is on (see <see cref="TrackRuleGroups"/>).
@@ -872,10 +875,11 @@ namespace Jellyfin.Plugin.SmartLists.Core
         /// Evaluates an episode against the rule groups (OR between groups). When
         /// <paramref name="matchingGroups"/> is given, every group is evaluated and each matching group
         /// index is added to it; otherwise evaluation stops at the first matching group.
-        /// <paramref name="parentSeriesOperand"/> (group tracking only) narrows the recorded groups to those
-        /// whose skipped Collections rules the parent series passes, without changing whether the episode matches.
+        /// An episode expanded from a series can only match through <paramref name="expansionGroups"/>, the
+        /// groups whose Collections and Similar To rules its series passed (see
+        /// <see cref="KeepSeriesForExpansion"/>); null leaves every group open.
         /// </summary>
-        private bool EvaluateLogicGroupsForEpisode(List<List<Func<Operand, bool>>> compiledRules, Operand operand, Series? parentSeries, ILogger? logger, List<int>? matchingGroups = null, Operand? parentSeriesOperand = null)
+        private bool EvaluateLogicGroupsForEpisode(List<List<Func<Operand, bool>>> compiledRules, Operand operand, Series? parentSeries, ILogger? logger, List<int>? matchingGroups = null, List<int>? expansionGroups = null)
         {
             try
             {
@@ -888,9 +892,6 @@ namespace Jellyfin.Plugin.SmartLists.Core
                 // In this case, we should skip Collections rule evaluation for episodes since they inherit from their parent
                 bool isFromSeriesExpansion = parentSeries != null;
 
-                // Matching groups whose Collections rules the parent series passes as well
-                List<int>? seriesGroups = matchingGroups != null && parentSeriesOperand != null ? [] : null;
-
                 // Each ExpressionSet is a logic group
                 // Groups are combined with OR logic (any group can match)
                 // Rules within each group always use AND logic
@@ -902,10 +903,13 @@ namespace Jellyfin.Plugin.SmartLists.Core
                     if (group == null || groupRules == null || groupRules.Count == 0 || group.Expressions == null)
                         continue; // Skip empty or null groups
 
+                    // The series was not kept for this group, so its episodes cannot match through it
+                    if (expansionGroups != null && !expansionGroups.Contains(groupIndex))
+                        continue;
+
                     try
                     {
                         bool groupMatches = true; // Start with true for AND logic within groups
-                        bool seriesPassesCollections = true;
 
                         // Check each expression in the group
                         // Use separate index for compiled rules since SimilarTo expressions are not compiled
@@ -926,21 +930,6 @@ namespace Jellyfin.Plugin.SmartLists.Core
                             if (isFromSeriesExpansion && expression.MemberName == "Collections")
                             {
                                 logger?.LogDebug("Skipping Collections rule for episode - inherited from parent series '{SeriesName}'", parentSeries?.Name ?? "unknown");
-
-                                // Every group skips it, so the mapping checks it against the series instead:
-                                // the episode then maps only to the group(s) that expanded its series
-                                if (seriesGroups != null && parentSeriesOperand != null)
-                                {
-                                    try
-                                    {
-                                        seriesPassesCollections &= groupRules[compiledIndex]?.Invoke(parentSeriesOperand) == true;
-                                    }
-                                    catch (Exception)
-                                    {
-                                        seriesPassesCollections = false;
-                                    }
-                                }
-
                                 compiledIndex++; // Still advance the compiled index
                                 continue; // Skip this rule, don't evaluate it,
                             }
@@ -978,10 +967,6 @@ namespace Jellyfin.Plugin.SmartLists.Core
                             }
 
                             matchingGroups.Add(groupIndex);
-                            if (seriesPassesCollections)
-                            {
-                                seriesGroups?.Add(groupIndex);
-                            }
                         }
                     }
                     catch (Exception)
@@ -991,18 +976,7 @@ namespace Jellyfin.Plugin.SmartLists.Core
                     }
                 }
 
-                bool anyGroupMatched = matchingGroups is { Count: > 0 };
-
-                // Record only the groups whose Collections rules the series passes - possibly none, when the
-                // episode matched only through another group's skipped Collections rule. Whether it matches
-                // stays the same as without tracking.
-                if (matchingGroups != null && seriesGroups != null)
-                {
-                    matchingGroups.Clear();
-                    matchingGroups.AddRange(seriesGroups);
-                }
-
-                return anyGroupMatched; // False when no groups matched,
+                return matchingGroups is { Count: > 0 }; // False when no groups matched,
             }
             catch (Exception ex)
             {
@@ -1022,6 +996,7 @@ namespace Jellyfin.Plugin.SmartLists.Core
             
             // Clear item-group mappings from any previous runs
             _itemGroupMappings.Clear();
+            _seriesExpansionGroups.Clear();
             _multiVersionIds = new HashSet<Guid>();
             _versionOperandFactory = null;
 
@@ -1348,6 +1323,9 @@ namespace Jellyfin.Plugin.SmartLists.Core
                 // itemsArray already materialized above to avoid double enumeration
                 var totalItems = itemsArray.Length;
 
+                // In the item pool a series stands in for its episodes when Collections expansion is on
+                bool expandSeries = ShouldExpandEpisodesForCollections();
+
                 // Report initial progress
                 progressCallback?.Invoke(0, totalItems);
 
@@ -1374,7 +1352,7 @@ namespace Jellyfin.Plugin.SmartLists.Core
 
                         // Process chunk
                         var chunkResults = ProcessItemChunk(chunk, libraryManager, user, userDataManager, logger,
-                            fieldReqs, groupReferenceMetadata, similarityComparisonFields, compiledRules, hasAnyRules, hasNonExpensiveRules, candidateSet, refreshCache);
+                            fieldReqs, groupReferenceMetadata, similarityComparisonFields, compiledRules, hasAnyRules, hasNonExpensiveRules, candidateSet, refreshCache, expandSeries);
                         results.AddRange(chunkResults);
                         
                         // Report progress after chunk is complete
@@ -1537,8 +1515,8 @@ namespace Jellyfin.Plugin.SmartLists.Core
             // Only expand if Episodes media type is selected AND Collections expansion is enabled
             var isEpisodesMediaType = MediaTypes?.Contains(Constants.MediaTypes.Episode) == true;
             var hasCollectionsEpisodeExpansion = ExpressionSets?.Any(set =>
-                set.Expressions?.Any(expr =>
-                    expr.MemberName == "Collections" && expr.IncludeEpisodesWithinSeries == true) == true) == true;
+                set?.Expressions?.Any(expr =>
+                    expr?.MemberName == "Collections" && expr.IncludeEpisodesWithinSeries == true) == true) == true;
 
             return isEpisodesMediaType && hasCollectionsEpisodeExpansion;
         }
@@ -1887,63 +1865,6 @@ namespace Jellyfin.Plugin.SmartLists.Core
         }
 
         /// <summary>
-        /// Core logic for checking if Collections data matches Collections rules.
-        /// </summary>
-        /// <param name="collections">The collections data to check</param>
-        /// <returns>True if collections match any Collections rule, false otherwise</returns>
-        private bool DoCollectionsMatchRules(List<string> collections)
-        {
-            if (collections == null || collections.Count == 0)
-                return false;
-
-            // Check if any collection matches any Collections rule
-            return ExpressionSets?.Any(set =>
-                set.Expressions?.Any(expr =>
-                    expr.MemberName == "Collections" &&
-                    DoesCollectionMatchRule(collections, expr)) == true) == true;
-        }
-
-        /// <summary>
-        /// Checks if collections match a specific Collections rule.
-        /// </summary>
-        /// <param name="collections">The collections data to check</param>
-        /// <param name="expr">The expression rule to check against</param>
-        /// <returns>True if collections match the rule, false otherwise</returns>
-        private static bool DoesCollectionMatchRule(List<string> collections, Expression expr)
-        {
-            if (string.IsNullOrEmpty(expr.TargetValue))
-                return false;
-
-            switch (expr.Operator)
-            {
-                case "Equal":
-                    // Check both exact name match and name without prefix/suffix
-                    // This handles cases where collections have prefix/suffix applied but users enter base name
-                    return collections.Any(c => 
-                        c != null && 
-                        (c.Equals(expr.TargetValue, StringComparison.OrdinalIgnoreCase) ||
-                         NameFormatter.StripPrefixAndSuffix(c).Equals(expr.TargetValue, StringComparison.OrdinalIgnoreCase)));
-
-                case "Contains":
-                    // Reuse Engine helper for consistency and null safety
-                    return Engine.AnyItemContains(collections, expr.TargetValue);
-
-                case "IsIn":
-                    // Maintain parity with Engine's "contains any in list" semantics
-                    return Engine.AnyItemIsInList(collections, expr.TargetValue);
-
-                case "MatchRegex":
-                    // Delegate to Engine to leverage compiled regex cache and uniform error handling
-                    try { return Engine.AnyRegexMatch(collections, expr.TargetValue); }
-                    catch (ArgumentException) { return false; }
-
-                default:
-                    // Unknown operator - treat as no match
-                    return false;
-            }
-        }
-
-        /// <summary>
         /// Recursively adds a collection and its nested collections up to the specified depth.
         /// When <paramref name="encounteredIds"/> is provided, every collection reached by this
         /// walk is recorded in it - including collections already appended by an earlier root -
@@ -2120,8 +2041,10 @@ namespace Jellyfin.Plugin.SmartLists.Core
                     for (int chunkStart = 0; chunkStart < memberList.Count; chunkStart += batchSize)
                     {
                         var chunk = memberList.Skip(chunkStart).Take(batchSize);
+                        // A member series is checked in full like any other member: standing in for its
+                        // episodes would count it as passing before any of them is checked
                         var passingMembers = ProcessItemChunk(chunk, libraryManager, user, userDataManager, logger,
-                            fieldReqs, groupReferenceMetadata, similarityComparisonFields, compiledRules, hasAnyRules, hasNonExpensiveRules, null, refreshCache);
+                            fieldReqs, groupReferenceMetadata, similarityComparisonFields, compiledRules, hasAnyRules, hasNonExpensiveRules, null, refreshCache, expandSeries: false);
                         foreach (var member in passingMembers)
                         {
                             passedMemberIds.Add(member.Id);
@@ -2627,43 +2550,84 @@ namespace Jellyfin.Plugin.SmartLists.Core
         }
 
         /// <summary>
-        /// Checks if a series matches any Collections rule for episode expansion.
+        /// With "include episodes within series", a series stands in for its episodes. It expands for the
+        /// rule groups whose series-level rules it passes: every Collections rule of the group and its
+        /// Similar To rule, which an expanded episode cannot be checked on itself. Those groups are
+        /// recorded - also when there are none - and the episodes are then checked against the other rules
+        /// of those groups alone (see <see cref="EvaluateLogicGroupsForEpisode"/>).
         /// </summary>
-        /// <param name="series">The series to check</param>
-        /// <param name="libraryManager">Library manager for operand creation</param>
-        /// <param name="user">User context</param>
-        /// <param name="userDataManager">User data manager</param>
-        /// <param name="logger">Logger for debugging</param>
-        /// <param name="refreshCache">Cache for performance optimization</param>
-        /// <returns>True if the series matches Collections rules, false otherwise</returns>
-        private bool DoesSeriesMatchCollectionsRules(Series series,
-            ILibraryManager libraryManager, User user, IUserDataManager? userDataManager,
-            ILogger? logger, RefreshQueueService.RefreshCache refreshCache)
+        /// <returns>True when the series expands for at least one rule group.</returns>
+        private bool KeepSeriesForExpansion(Series series, ILibraryManager libraryManager, User user, IUserDataManager? userDataManager,
+            ILogger? logger, FieldRequirements fieldReqs, IReadOnlyDictionary<int, OperandFactory.ReferenceMetadata>? groupReferenceMetadata,
+            List<string> similarityComparisonFields, List<List<Func<Operand, bool>>> compiledRules, RefreshQueueService.RefreshCache refreshCache)
         {
+            var groups = new List<int>();
+            _seriesExpansionGroups[series.Id] = groups;
+
             try
             {
-                logger?.LogDebug("Series '{SeriesName}' checking Collections rules for expansion eligibility", series.Name);
+                // Similar To compares the series' own metadata, so it needs the full extraction
+                var operand = groupReferenceMetadata == null
+                    ? GetSeriesCollectionsOperand(series, libraryManager, user, userDataManager, logger, refreshCache)
+                    : OperandFactory.GetMediaType(libraryManager, series, user, userDataManager, UserManager, logger,
+                        MediaTypeExtractionOptions.FromRequirements(fieldReqs, Origin, CollectionSearchDepth), refreshCache);
 
-                // Extract Collections data for this series to check if it matches Collections rules
-                var collectionsOperand = GetSeriesCollectionsOperand(series, libraryManager, user, userDataManager, logger, refreshCache);
-                bool matchesCollectionsRule = DoCollectionsMatchRules(collectionsOperand.Collections);
-
-                if (matchesCollectionsRule)
+                for (int groupIndex = 0; groupIndex < ExpressionSets.Count && groupIndex < compiledRules.Count; groupIndex++)
                 {
-                    logger?.LogDebug("Series '{SeriesName}' matches Collections rules - eligible for expansion", series.Name);
-                }
-                else
-                {
-                    logger?.LogDebug("Series '{SeriesName}' does not match Collections rules - skipping", series.Name);
+                    var expressions = ExpressionSets[groupIndex]?.Expressions;
+                    var groupRules = compiledRules[groupIndex];
+                    if (expressions == null || groupRules == null)
+                        continue;
+
+                    try
+                    {
+                        // Same walk as EvaluateLogicGroupsForEpisode: Similar To is not compiled
+                        bool hasCollectionsRule = false;
+                        bool passesCollections = true;
+                        int compiledIndex = 0;
+                        foreach (var expression in expressions)
+                        {
+                            if (expression == null || expression.MemberName == "SimilarTo")
+                                continue;
+                            if (compiledIndex >= groupRules.Count)
+                                break;
+
+                            var rule = groupRules[compiledIndex++];
+                            if (expression.MemberName != "Collections")
+                                continue;
+
+                            hasCollectionsRule = true;
+                            if (rule?.Invoke(operand) != true)
+                            {
+                                passesCollections = false;
+                                break;
+                            }
+                        }
+
+                        if (hasCollectionsRule && passesCollections
+                            && (groupReferenceMetadata == null
+                                || !groupReferenceMetadata.TryGetValue(groupIndex, out var reference)
+                                || OperandFactory.CalculateSimilarityScore(operand, reference, similarityComparisonFields, logger)))
+                        {
+                            groups.Add(groupIndex);
+                        }
+                    }
+                    catch (Exception)
+                    {
+                        // A group that cannot be evaluated does not match; the other groups still count
+                        continue;
+                    }
                 }
 
-                return matchesCollectionsRule;
+                logger?.LogDebug("Series '{SeriesName}' expands for {GroupCount} rule group(s)", series.Name, groups.Count);
             }
             catch (Exception ex)
             {
-                logger?.LogWarning(ex, "Error checking Collections rules for series '{SeriesName}', excluding from expansion", series.Name);
-                return false;
+                logger?.LogWarning(ex, "Error checking series '{SeriesName}' for episode expansion, excluding it", series.Name);
+                groups.Clear();
             }
+
+            return groups.Count > 0;
         }
 
         /// <summary>
@@ -2688,58 +2652,12 @@ namespace Jellyfin.Plugin.SmartLists.Core
             refreshCache);
         }
 
-        /// <summary>
-        /// Checks if a series matches Collections rules using an existing operand (for cases where Collections data is already extracted).
-        /// </summary>
-        /// <param name="series">The series to check</param>
-        /// <param name="operand">Operand with Collections data already extracted</param>
-        /// <param name="logger">Logger for debugging</param>
-        /// <returns>True if the series matches Collections rules, false otherwise</returns>
-        private bool DoesSeriesMatchCollectionsRules(Series series,
-            Operand operand, ILogger? logger)
-        {
-            try
-            {
-                logger?.LogDebug("Series '{SeriesName}' checking Collections rules for expansion (using existing operand)", series.Name);
-
-                // Check if this series matches any Collections rule (even if it fails other rules)
-                var hasCollectionsInAnyGroup = ExpressionSets?.Any(set =>
-                    set.Expressions?.Any(expr => expr.MemberName == "Collections") == true) == true;
-
-                bool matchesCollectionsRule = hasCollectionsInAnyGroup && DoCollectionsMatchRules(operand.Collections);
-
-                if (matchesCollectionsRule)
-                {
-                    logger?.LogDebug("Series '{SeriesName}' matches Collections rules - eligible for expansion", series.Name);
-                }
-                else
-                {
-                    logger?.LogDebug("Series '{SeriesName}' does not match Collections rules - skipping expansion", series.Name);
-                }
-
-                return matchesCollectionsRule;
-            }
-            catch (Exception ex)
-            {
-                logger?.LogWarning(ex, "Error checking Collections rules for series '{SeriesName}', excluding from expansion", series.Name);
-                return false;
-            }
-        }
-
         private List<BaseItem> ExpandCollectionsBasedOnMediaType(List<BaseItem> items, ILibraryManager libraryManager, User user, IUserDataManager? userDataManager, ILogger? logger, RefreshQueueService.RefreshCache refreshCache, FieldRequirements fieldReqs)
         {
             try
             {
-                // Media-type driven Collections expansion logic
-                var isEpisodesMediaType = MediaTypes?.Contains(Constants.MediaTypes.Episode) == true;
-
-                // Check if Collections rules have episode expansion enabled
-                var hasCollectionsEpisodeExpansion = ExpressionSets?.Any(set =>
-                    set.Expressions?.Any(expr =>
-                        expr.MemberName == "Collections" && expr.IncludeEpisodesWithinSeries == true) == true) == true;
-
                 // Episodes media type with Collections expansion enabled: Expand and deduplicate
-                if (isEpisodesMediaType && hasCollectionsEpisodeExpansion)
+                if (ShouldExpandEpisodesForCollections())
                 {
                     logger?.LogDebug("Episodes media type + Collections expansion enabled - processing episodes and series for playlist '{PlaylistName}'", Name);
 
@@ -2803,8 +2721,8 @@ namespace Jellyfin.Plugin.SmartLists.Core
                 }
 
                 // No expansion needed - return original items
-                logger?.LogDebug("No Collections episode expansion needed for playlist '{PlaylistName}' - MediaTypes: [{MediaTypes}], HasExpansion: {HasExpansion}",
-                    Name, MediaTypes != null ? string.Join(",", MediaTypes) : "None", hasCollectionsEpisodeExpansion);
+                logger?.LogDebug("No Collections episode expansion needed for playlist '{PlaylistName}' - MediaTypes: [{MediaTypes}]",
+                    Name, MediaTypes != null ? string.Join(",", MediaTypes) : "None");
 
                 return items;
             }
@@ -2863,10 +2781,13 @@ namespace Jellyfin.Plugin.SmartLists.Core
                 // Expanded episodes skip the main evaluation, so their rule groups are recorded here
                 bool trackGroups = NeedsGroupTracking();
 
-                // The group mapping checks each group's Collections rules against the parent series
-                var parentSeriesOperand = trackGroups && parentSeries != null
-                    ? GetSeriesCollectionsOperand(parentSeries, libraryManager, user, userDataManager, logger, refreshCache)
-                    : null;
+                // Only the groups the series was kept for count. A series that came in another way has none
+                // recorded, which leaves every group open
+                List<int>? expansionGroups = null;
+                if (parentSeries != null)
+                {
+                    _seriesExpansionGroups.TryGetValue(parentSeries.Id, out expansionGroups);
+                }
 
                 foreach (var episode in episodes)
                 {
@@ -2875,7 +2796,7 @@ namespace Jellyfin.Plugin.SmartLists.Core
                         var operand = OperandFactory.GetMediaType(libraryManager, episode, user, userDataManager, UserManager, logger, extractionOptions, refreshCache);
 
                         var episodeGroups = trackGroups ? new List<int>() : null;
-                        var matches = EvaluateLogicGroupsForEpisode(compiledRules, operand, parentSeries, logger, episodeGroups, parentSeriesOperand);
+                        var matches = EvaluateLogicGroupsForEpisode(compiledRules, operand, parentSeries, logger, episodeGroups, expansionGroups);
 
                         if (matches)
                         {
@@ -3284,7 +3205,7 @@ namespace Jellyfin.Plugin.SmartLists.Core
         /// always kept regardless of the candidate set: extras never appear in candidate
         /// queries (they enter pools via the owner chain, not the main library query), and
         /// Series must survive whenever Collections rules are present so the
-        /// DoesSeriesMatchCollectionsRules bypass can still see them.
+        /// series expansion check (KeepSeriesForExpansion) can still see them.
         /// </summary>
         internal List<BaseItem> FilterByCandidateSet(IEnumerable<BaseItem> items, HashSet<Guid> candidateSet, ILogger? logger, string phase)
         {
@@ -3347,7 +3268,7 @@ namespace Jellyfin.Plugin.SmartLists.Core
 
         private List<BaseItem> ProcessItemChunk(IEnumerable<BaseItem> items, ILibraryManager libraryManager,
             User user, IUserDataManager? userDataManager, ILogger? logger, FieldRequirements fieldReqs,
-            IReadOnlyDictionary<int, OperandFactory.ReferenceMetadata>? groupReferenceMetadata, List<string> similarityComparisonFields, List<List<Func<Operand, bool>>> compiledRules, bool hasAnyRules, bool hasNonExpensiveRules, HashSet<Guid>? candidateSet, RefreshQueueService.RefreshCache refreshCache)
+            IReadOnlyDictionary<int, OperandFactory.ReferenceMetadata>? groupReferenceMetadata, List<string> similarityComparisonFields, List<List<Func<Operand, bool>>> compiledRules, bool hasAnyRules, bool hasNonExpensiveRules, HashSet<Guid>? candidateSet, RefreshQueueService.RefreshCache refreshCache, bool expandSeries)
         {
             var results = new List<BaseItem>();
 
@@ -3444,7 +3365,7 @@ namespace Jellyfin.Plugin.SmartLists.Core
                     catch (Exception ex)
                     {
                         logger?.LogWarning(ex, "Error separating rules into cheap and expensive categories. Falling back to simple processing.");
-                        return ProcessItemsSimple(items, libraryManager, user, userDataManager, logger, fieldReqs, groupReferenceMetadata, similarityComparisonFields, compiledRules, hasAnyRules, refreshCache);
+                        return ProcessItemsSimple(items, libraryManager, user, userDataManager, logger, fieldReqs, groupReferenceMetadata, similarityComparisonFields, compiledRules, hasAnyRules, refreshCache, expandSeries);
                     }
 
                     if (!hasNonExpensiveRules)
@@ -3483,6 +3404,16 @@ namespace Jellyfin.Plugin.SmartLists.Core
 
                             try
                             {
+                                // A series standing in for its episodes is judged by its series-level rules alone
+                                if (expandSeries && item is Series series)
+                                {
+                                    if (KeepSeriesForExpansion(series, libraryManager, user, userDataManager, logger, fieldReqs, groupReferenceMetadata, similarityComparisonFields, compiledRules, refreshCache))
+                                    {
+                                        results.Add(item);
+                                    }
+                                    continue;
+                                }
+
                                 var operand = OperandFactory.GetMediaType(libraryManager, item, user, userDataManager, UserManager, logger, extractionOptions, refreshCache);
 
                                 if (MatchAndRecord(item, operand, hasAnyRules, compiledRules, groupReferenceMetadata, similarityComparisonFields, libraryManager, user, logger))
@@ -3535,15 +3466,14 @@ namespace Jellyfin.Plugin.SmartLists.Core
                             try
                             {
                                 // Special handling: For series when Collections expansion is enabled, check Collections rules first
-                                bool shouldCheckCollectionsForSeries = item is Series && ShouldExpandEpisodesForCollections();
+                                bool shouldCheckCollectionsForSeries = expandSeries && item is Series;
 
                                 if (shouldCheckCollectionsForSeries)
                                 {
                                     var series = (Series)item;
 
-                                    if (DoesSeriesMatchCollectionsRules(series, libraryManager, user, userDataManager, logger, refreshCache))
+                                    if (KeepSeriesForExpansion(series, libraryManager, user, userDataManager, logger, fieldReqs, groupReferenceMetadata, similarityComparisonFields, compiledRules, refreshCache))
                                     {
-                                        logger?.LogDebug("Series '{SeriesName}' matches Collections rules - adding for expansion", series.Name);
                                         phase1SeriesMatches.Add(item);
                                     }
                                     continue;
@@ -3715,7 +3645,7 @@ namespace Jellyfin.Plugin.SmartLists.Core
                 else
                 {
                     // No expensive fields needed - use simple filtering
-                    return ProcessItemsSimple(items, libraryManager, user, userDataManager, logger, fieldReqs, groupReferenceMetadata, similarityComparisonFields, compiledRules, hasAnyRules, refreshCache);
+                    return ProcessItemsSimple(items, libraryManager, user, userDataManager, logger, fieldReqs, groupReferenceMetadata, similarityComparisonFields, compiledRules, hasAnyRules, refreshCache, expandSeries);
                 }
 
                 return results;
@@ -3739,7 +3669,7 @@ namespace Jellyfin.Plugin.SmartLists.Core
         private List<BaseItem> ProcessItemsSimple(IEnumerable<BaseItem> items, ILibraryManager libraryManager,
             User user, IUserDataManager? userDataManager, ILogger? logger, FieldRequirements fieldReqs,
             IReadOnlyDictionary<int, OperandFactory.ReferenceMetadata>? groupReferenceMetadata, List<string> similarityComparisonFields,
-            List<List<Func<Operand, bool>>> compiledRules, bool hasAnyRules, RefreshQueueService.RefreshCache refreshCache)
+            List<List<Func<Operand, bool>>> compiledRules, bool hasAnyRules, RefreshQueueService.RefreshCache refreshCache, bool expandSeries)
         {
             var results = new List<BaseItem>();
 
@@ -3769,22 +3699,21 @@ namespace Jellyfin.Plugin.SmartLists.Core
 
                     try
                     {
+                        // A series standing in for its episodes is judged by its series-level rules alone
+                        if (expandSeries && item is Series series)
+                        {
+                            if (KeepSeriesForExpansion(series, libraryManager, user, userDataManager, logger, fieldReqs, groupReferenceMetadata, similarityComparisonFields, compiledRules, refreshCache))
+                            {
+                                results.Add(item);
+                            }
+                            continue;
+                        }
+
                         var operand = OperandFactory.GetMediaType(libraryManager, item, user, userDataManager, UserManager, logger, extractionOptions, refreshCache);
 
                         if (MatchAndRecord(item, operand, hasAnyRules, compiledRules, groupReferenceMetadata, similarityComparisonFields, libraryManager, user, logger))
                         {
                             results.Add(item);
-                        }
-                        else if (item is Series series && ShouldExpandEpisodesForCollections())
-                        {
-                            logger?.LogDebug("Series '{SeriesName}' failed other rules but checking Collections rules for expansion", series.Name);
-                            // For series that don't match other rules, check if they match Collections rules for expansion
-
-                            if (DoesSeriesMatchCollectionsRules(series, operand, logger))
-                            {
-                                logger?.LogDebug("Series '{SeriesName}' matches Collections rules for expansion - will expand and filter episodes", series.Name);
-                                results.Add(item);
-                            }
                         }
                     }
                     catch (InvalidOperationException ex) when (ex.Message.Contains("User with ID") && ex.Message.Contains("not found"))
