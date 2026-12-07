@@ -1893,9 +1893,7 @@ namespace Jellyfin.Plugin.SmartLists.Core
         /// <returns>True if collections match any Collections rule, false otherwise</returns>
         private bool DoCollectionsMatchRules(List<string> collections)
         {
-            if (collections == null || collections.Count == 0)
-                return false;
-
+            // An empty list still goes to the rules: "is empty" matches it
             // Check if any collection matches any Collections rule
             return ExpressionSets?.Any(set =>
                 set.Expressions?.Any(expr =>
@@ -1911,11 +1909,11 @@ namespace Jellyfin.Plugin.SmartLists.Core
         /// <returns>True if collections match the rule, false otherwise</returns>
         private static bool DoesCollectionMatchRule(List<string> collections, Expression expr)
         {
-            // "is not empty" has no target value: being in any collection is the match
-            if (expr.Operator == "IsNotEmpty")
-                return !Engine.HasNoValues(collections);
+            // The valueless operators have no target value: what counts is being in any collection at all
+            if (Constants.Operators.IsValueless(expr.Operator))
+                return Engine.HasNoValues(collections) == (expr.Operator == "IsEmpty");
 
-            if (string.IsNullOrEmpty(expr.TargetValue))
+            if (collections == null || collections.Count == 0 || string.IsNullOrEmpty(expr.TargetValue))
                 return false;
 
             switch (expr.Operator)
