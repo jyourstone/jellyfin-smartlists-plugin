@@ -186,6 +186,31 @@ public class RuleGroupTrackingTests
         Assert.Equal(expected.Order(), result.Order());
     }
 
+    // A series is expanded on its Collections rules alone and its episodes are then checked against
+    // the rest. The series has no tag of its own, so judged by the whole group it would fail. A Tags
+    // rule that also checks parents is expensive: without the cheap Name rule every rule is, and the
+    // list takes the expensive-only path.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Expansion_SeriesFailingAnotherExpensiveRule_StillExpandsOnEveryPath(bool withCheapRule)
+    {
+        var cache = new RefreshQueueService.RefreshCache();
+        var (identsShow, idents) = SeriesInCollection(cache, "Idents", 2);
+        idents[0].Tags = ["keep"];
+
+        var block = SeriesCollectionBlock("Idents");
+        block.Expressions.Add(new Expression("Tags", "Contains", "keep") { IncludeParentTags = true });
+        if (withCheapRule)
+        {
+            block.Expressions.Add(new Expression("Name", "MatchRegex", "."));
+        }
+
+        var result = Filter(MakeList(MediaTypeConstants.Episode, trackRuleGroups: false, block), cache, identsShow);
+
+        Assert.Equal([idents[0].Id], result);
+    }
+
     // E02 of the Idents series passes only the Promos group's name rule, and only because the
     // Collections rule is skipped for expanded episodes. Its series is not in Promos, so it must not
     // map to that group - it would join the wrong bumper pool or use the wrong group's Max Items.

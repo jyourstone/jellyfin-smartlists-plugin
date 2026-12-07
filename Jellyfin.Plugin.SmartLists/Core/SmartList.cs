@@ -3491,6 +3491,11 @@ namespace Jellyfin.Plugin.SmartLists.Core
                                 {
                                     results.Add(item);
                                 }
+                                else if (item is Series series && ShouldExpandEpisodesForCollections() && DoesSeriesMatchCollectionsRules(series, operand, logger))
+                                {
+                                    // Same as the other two paths: a series failing the other rules still expands on its Collections rules
+                                    results.Add(item);
+                                }
                                 // Note: Series expansion logic is now handled in ExpandCollectionsBasedOnMediaType based on media type selection
                             }
                             catch (InvalidOperationException ex) when (ex.Message.Contains("User with ID") && ex.Message.Contains("not found"))
