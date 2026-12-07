@@ -318,7 +318,7 @@ Filter items based on Jellyfin collection membership.
 
 **Options:**
 
-- **Include episodes within series** (Playlists with Episodes, default: No) - Include individual episodes from series in collections.
+- **Include episodes within series** (Playlists with Episodes, default: No) - Include individual episodes from series in collections. The series is checked on the **Collection name** and **Similar To** rules of its rule group, and its episodes on the group's other rules. An episode only comes in through a rule group its series passes.
 
 !!! note "Collections of collections"
     The **Include collections only** checkbox from older versions has been replaced by the **Collection** [media type](media-types.md#container-media-types). Select it to include collection objects themselves, filtered either by their own metadata or by the items inside them.

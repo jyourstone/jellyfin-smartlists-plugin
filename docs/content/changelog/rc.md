@@ -23,7 +23,10 @@ itself (`v10.10.10.0-rc3`), which is the scheme used before the number moved int
 **Bug Fixes**
 
 - A **matches regex** rule for an empty value (`^$`) on Studios and other list fields also matched items that do have a value, because Jellyfin stores a blank entry on some of them. Blank entries are now ignored.
-- A **Collection name** rule with **Include episodes within series** returned no episodes from a series that did not itself pass the list's other rules, for example a **Series Name** rule, unless the list also had a simple rule such as Name. The episodes are now checked against the other rules in every case.
+- **Include episodes within series** on a **Collection name** rule now works per rule group ([Collection options](../user-guide/fields-and-operators.md#collection-name)). Three things were wrong before:
+    - A list with only slower rules, for example **Collection name** and **Series Name**, returned no episodes from a series that did not itself pass the other rules.
+    - With several rule groups, an episode could come in through a group whose collection its series is not in.
+    - A **Similar To** rule in the group was ignored for these episodes when the list also had a simple rule such as Name. Only episodes of similar series are returned now.
 
 
 ## v12.3.0.2-rc
