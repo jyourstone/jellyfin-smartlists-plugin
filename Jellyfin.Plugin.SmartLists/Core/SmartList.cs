@@ -2656,16 +2656,8 @@ namespace Jellyfin.Plugin.SmartLists.Core
         {
             try
             {
-                // Media-type driven Collections expansion logic
-                var isEpisodesMediaType = MediaTypes?.Contains(Constants.MediaTypes.Episode) == true;
-
-                // Check if Collections rules have episode expansion enabled
-                var hasCollectionsEpisodeExpansion = ExpressionSets?.Any(set =>
-                    set.Expressions?.Any(expr =>
-                        expr.MemberName == "Collections" && expr.IncludeEpisodesWithinSeries == true) == true) == true;
-
                 // Episodes media type with Collections expansion enabled: Expand and deduplicate
-                if (isEpisodesMediaType && hasCollectionsEpisodeExpansion)
+                if (ShouldExpandEpisodesForCollections())
                 {
                     logger?.LogDebug("Episodes media type + Collections expansion enabled - processing episodes and series for playlist '{PlaylistName}'", Name);
 
@@ -2729,8 +2721,8 @@ namespace Jellyfin.Plugin.SmartLists.Core
                 }
 
                 // No expansion needed - return original items
-                logger?.LogDebug("No Collections episode expansion needed for playlist '{PlaylistName}' - MediaTypes: [{MediaTypes}], HasExpansion: {HasExpansion}",
-                    Name, MediaTypes != null ? string.Join(",", MediaTypes) : "None", hasCollectionsEpisodeExpansion);
+                logger?.LogDebug("No Collections episode expansion needed for playlist '{PlaylistName}' - MediaTypes: [{MediaTypes}]",
+                    Name, MediaTypes != null ? string.Join(",", MediaTypes) : "None");
 
                 return items;
             }

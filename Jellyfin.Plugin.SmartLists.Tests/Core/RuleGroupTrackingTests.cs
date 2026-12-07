@@ -327,6 +327,22 @@ public class RuleGroupTrackingTests
         Assert.Equal([drama.Id], result);
     }
 
+    // Same null entry in an Episodes list with expansion on: the series is kept and then has to be
+    // replaced by its episodes, not left in the result as a series.
+    [Fact]
+    public void Expansion_WithANullRuleEntry_StillReplacesTheSeriesWithItsEpisodes()
+    {
+        var cache = new RefreshQueueService.RefreshCache();
+        var (identsShow, idents) = SeriesInCollection(cache, "Idents", 2);
+
+        var block = SeriesCollectionBlock("Idents");
+        block.Expressions.Insert(0, null!);
+
+        var result = Filter(MakeList(MediaTypeConstants.Episode, trackRuleGroups: false, block), cache, identsShow);
+
+        Assert.Equal(idents.Select(e => e.Id).Order(), result.Order());
+    }
+
     /// <summary>A smart collection of collections, matched by their members, with episode expansion on.</summary>
     private static SmartList MemberMatchedCollectionList(params ExpressionSet[] expressionSets)
         => new(new SmartCollectionDto
