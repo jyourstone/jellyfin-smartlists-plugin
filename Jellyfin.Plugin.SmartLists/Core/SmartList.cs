@@ -3491,9 +3491,10 @@ namespace Jellyfin.Plugin.SmartLists.Core
                                 {
                                     results.Add(item);
                                 }
-                                else if (item is Series series && ShouldExpandEpisodesForCollections() && DoesSeriesMatchCollectionsRules(series, operand, logger))
+                                else if (groupReferenceMetadata == null && item is Series series && ShouldExpandEpisodesForCollections() && DoesSeriesMatchCollectionsRules(series, operand, logger))
                                 {
-                                    // Same as the other two paths: a series failing the other rules still expands on its Collections rules
+                                    // Same as the other two paths: a series failing the other rules still expands on its Collections rules.
+                                    // Not with a Similar To rule: expanded episodes are never scored, so the series has to pass it
                                     results.Add(item);
                                 }
                                 // Note: Series expansion logic is now handled in ExpandCollectionsBasedOnMediaType based on media type selection

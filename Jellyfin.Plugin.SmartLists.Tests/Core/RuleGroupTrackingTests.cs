@@ -211,6 +211,25 @@ public class RuleGroupTrackingTests
         Assert.Equal([idents[0].Id], result);
     }
 
+    // Expanded episodes are never scored for similarity, so on the expensive-only path a Similar To
+    // rule is enforced on the series: one that is not similar must not hand over its episodes.
+    [Fact]
+    public void Expansion_SeriesFailingSimilarTo_IsNotExpandedOnTheExpensiveOnlyPath()
+    {
+        var cache = new RefreshQueueService.RefreshCache();
+        var (identsShow, _) = SeriesInCollection(cache, "Idents", 2);
+        identsShow.Genres = ["Comedy"];
+        var reference = TestItems.Show("Reference Show");
+        reference.Genres = ["Horror"];
+
+        var block = SeriesCollectionBlock("Idents");
+        block.Expressions.Add(new Expression("SimilarTo", "Equal", reference.Name));
+
+        var result = Filter(MakeList(MediaTypeConstants.Episode, trackRuleGroups: false, block), cache, identsShow, reference);
+
+        Assert.Empty(result);
+    }
+
     // E02 of the Idents series passes only the Promos group's name rule, and only because the
     // Collections rule is skipped for expanded episodes. Its series is not in Promos, so it must not
     // map to that group - it would join the wrong bumper pool or use the wrong group's Max Items.
