@@ -364,6 +364,27 @@ public class RuleGroupTrackingTests
         Assert.Equal([box.Id], Filter(list, cache, box));
     }
 
+    // A member series is checked in full, not as a stand-in for its episodes: in the collection but
+    // without the tag, it passes no rule group, so its container does not match. Same with a cheap
+    // rule (two-phase path) and without.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MatchByMembers_SeriesMemberPassingOnlyTheCollectionsRule_DoesNotMatchItsContainer(bool withCheapRule)
+    {
+        var cache = new RefreshQueueService.RefreshCache();
+        var box = BoxHolding(cache, TestItems.Show("Untagged Show"));
+
+        var block = SeriesCollectionBlock("Box");
+        block.Expressions.Add(new Expression("Tags", "Contains", "keep") { IncludeParentTags = true });
+        if (withCheapRule)
+        {
+            block.Expressions.Add(new Expression("Name", "MatchRegex", "."));
+        }
+
+        Assert.Empty(Filter(MemberMatchedCollectionList(block), cache, box));
+    }
+
     // The container takes its rule group from the series member, so the member's group has to be
     // recorded: without it the per-group limit drops the container.
     [Fact]

@@ -1323,6 +1323,9 @@ namespace Jellyfin.Plugin.SmartLists.Core
                 // itemsArray already materialized above to avoid double enumeration
                 var totalItems = itemsArray.Length;
 
+                // In the item pool a series stands in for its episodes when Collections expansion is on
+                bool expandSeries = ShouldExpandEpisodesForCollections();
+
                 // Report initial progress
                 progressCallback?.Invoke(0, totalItems);
 
@@ -1349,7 +1352,7 @@ namespace Jellyfin.Plugin.SmartLists.Core
 
                         // Process chunk
                         var chunkResults = ProcessItemChunk(chunk, libraryManager, user, userDataManager, logger,
-                            fieldReqs, groupReferenceMetadata, similarityComparisonFields, compiledRules, hasAnyRules, hasNonExpensiveRules, candidateSet, refreshCache);
+                            fieldReqs, groupReferenceMetadata, similarityComparisonFields, compiledRules, hasAnyRules, hasNonExpensiveRules, candidateSet, refreshCache, expandSeries);
                         results.AddRange(chunkResults);
                         
                         // Report progress after chunk is complete
@@ -2038,8 +2041,10 @@ namespace Jellyfin.Plugin.SmartLists.Core
                     for (int chunkStart = 0; chunkStart < memberList.Count; chunkStart += batchSize)
                     {
                         var chunk = memberList.Skip(chunkStart).Take(batchSize);
+                        // A member series is checked in full like any other member: standing in for its
+                        // episodes would count it as passing before any of them is checked
                         var passingMembers = ProcessItemChunk(chunk, libraryManager, user, userDataManager, logger,
-                            fieldReqs, groupReferenceMetadata, similarityComparisonFields, compiledRules, hasAnyRules, hasNonExpensiveRules, null, refreshCache);
+                            fieldReqs, groupReferenceMetadata, similarityComparisonFields, compiledRules, hasAnyRules, hasNonExpensiveRules, null, refreshCache, expandSeries: false);
                         foreach (var member in passingMembers)
                         {
                             passedMemberIds.Add(member.Id);
@@ -2551,9 +2556,8 @@ namespace Jellyfin.Plugin.SmartLists.Core
         /// recorded - also when there are none - and the episodes are then checked against the other rules
         /// of those groups alone (see <see cref="EvaluateLogicGroupsForEpisode"/>).
         /// </summary>
-        /// <param name="operand">The series' full operand when the caller already has it.</param>
         /// <returns>True when the series expands for at least one rule group.</returns>
-        private bool KeepSeriesForExpansion(Series series, Operand? operand, ILibraryManager libraryManager, User user, IUserDataManager? userDataManager,
+        private bool KeepSeriesForExpansion(Series series, ILibraryManager libraryManager, User user, IUserDataManager? userDataManager,
             ILogger? logger, FieldRequirements fieldReqs, IReadOnlyDictionary<int, OperandFactory.ReferenceMetadata>? groupReferenceMetadata,
             List<string> similarityComparisonFields, List<List<Func<Operand, bool>>> compiledRules, RefreshQueueService.RefreshCache refreshCache)
         {
@@ -2563,7 +2567,7 @@ namespace Jellyfin.Plugin.SmartLists.Core
             try
             {
                 // Similar To compares the series' own metadata, so it needs the full extraction
-                operand ??= groupReferenceMetadata == null
+                var operand = groupReferenceMetadata == null
                     ? GetSeriesCollectionsOperand(series, libraryManager, user, userDataManager, logger, refreshCache)
                     : OperandFactory.GetMediaType(libraryManager, series, user, userDataManager, UserManager, logger,
                         MediaTypeExtractionOptions.FromRequirements(fieldReqs, Origin, CollectionSearchDepth), refreshCache);
@@ -3272,7 +3276,7 @@ namespace Jellyfin.Plugin.SmartLists.Core
 
         private List<BaseItem> ProcessItemChunk(IEnumerable<BaseItem> items, ILibraryManager libraryManager,
             User user, IUserDataManager? userDataManager, ILogger? logger, FieldRequirements fieldReqs,
-            IReadOnlyDictionary<int, OperandFactory.ReferenceMetadata>? groupReferenceMetadata, List<string> similarityComparisonFields, List<List<Func<Operand, bool>>> compiledRules, bool hasAnyRules, bool hasNonExpensiveRules, HashSet<Guid>? candidateSet, RefreshQueueService.RefreshCache refreshCache)
+            IReadOnlyDictionary<int, OperandFactory.ReferenceMetadata>? groupReferenceMetadata, List<string> similarityComparisonFields, List<List<Func<Operand, bool>>> compiledRules, bool hasAnyRules, bool hasNonExpensiveRules, HashSet<Guid>? candidateSet, RefreshQueueService.RefreshCache refreshCache, bool expandSeries)
         {
             var results = new List<BaseItem>();
 
@@ -3369,7 +3373,7 @@ namespace Jellyfin.Plugin.SmartLists.Core
                     catch (Exception ex)
                     {
                         logger?.LogWarning(ex, "Error separating rules into cheap and expensive categories. Falling back to simple processing.");
-                        return ProcessItemsSimple(items, libraryManager, user, userDataManager, logger, fieldReqs, groupReferenceMetadata, similarityComparisonFields, compiledRules, hasAnyRules, refreshCache);
+                        return ProcessItemsSimple(items, libraryManager, user, userDataManager, logger, fieldReqs, groupReferenceMetadata, similarityComparisonFields, compiledRules, hasAnyRules, refreshCache, expandSeries);
                     }
 
                     if (!hasNonExpensiveRules)
@@ -3408,18 +3412,19 @@ namespace Jellyfin.Plugin.SmartLists.Core
 
                             try
                             {
-                                var operand = OperandFactory.GetMediaType(libraryManager, item, user, userDataManager, UserManager, logger, extractionOptions, refreshCache);
-
-                                bool matches = MatchAndRecord(item, operand, hasAnyRules, compiledRules, groupReferenceMetadata, similarityComparisonFields, libraryManager, user, logger);
-
-                                // With episode expansion on, a series is also kept when it expands for a rule group. The
-                                // groups are recorded either way: its episodes only come in through those
-                                if (item is Series series && ShouldExpandEpisodesForCollections())
+                                // A series standing in for its episodes is judged by its series-level rules alone
+                                if (expandSeries && item is Series series)
                                 {
-                                    matches |= KeepSeriesForExpansion(series, operand, libraryManager, user, userDataManager, logger, fieldReqs, groupReferenceMetadata, similarityComparisonFields, compiledRules, refreshCache);
+                                    if (KeepSeriesForExpansion(series, libraryManager, user, userDataManager, logger, fieldReqs, groupReferenceMetadata, similarityComparisonFields, compiledRules, refreshCache))
+                                    {
+                                        results.Add(item);
+                                    }
+                                    continue;
                                 }
 
-                                if (matches)
+                                var operand = OperandFactory.GetMediaType(libraryManager, item, user, userDataManager, UserManager, logger, extractionOptions, refreshCache);
+
+                                if (MatchAndRecord(item, operand, hasAnyRules, compiledRules, groupReferenceMetadata, similarityComparisonFields, libraryManager, user, logger))
                                 {
                                     results.Add(item);
                                 }
@@ -3469,13 +3474,13 @@ namespace Jellyfin.Plugin.SmartLists.Core
                             try
                             {
                                 // Special handling: For series when Collections expansion is enabled, check Collections rules first
-                                bool shouldCheckCollectionsForSeries = item is Series && ShouldExpandEpisodesForCollections();
+                                bool shouldCheckCollectionsForSeries = expandSeries && item is Series;
 
                                 if (shouldCheckCollectionsForSeries)
                                 {
                                     var series = (Series)item;
 
-                                    if (KeepSeriesForExpansion(series, null, libraryManager, user, userDataManager, logger, fieldReqs, groupReferenceMetadata, similarityComparisonFields, compiledRules, refreshCache))
+                                    if (KeepSeriesForExpansion(series, libraryManager, user, userDataManager, logger, fieldReqs, groupReferenceMetadata, similarityComparisonFields, compiledRules, refreshCache))
                                     {
                                         phase1SeriesMatches.Add(item);
                                     }
@@ -3648,7 +3653,7 @@ namespace Jellyfin.Plugin.SmartLists.Core
                 else
                 {
                     // No expensive fields needed - use simple filtering
-                    return ProcessItemsSimple(items, libraryManager, user, userDataManager, logger, fieldReqs, groupReferenceMetadata, similarityComparisonFields, compiledRules, hasAnyRules, refreshCache);
+                    return ProcessItemsSimple(items, libraryManager, user, userDataManager, logger, fieldReqs, groupReferenceMetadata, similarityComparisonFields, compiledRules, hasAnyRules, refreshCache, expandSeries);
                 }
 
                 return results;
@@ -3672,7 +3677,7 @@ namespace Jellyfin.Plugin.SmartLists.Core
         private List<BaseItem> ProcessItemsSimple(IEnumerable<BaseItem> items, ILibraryManager libraryManager,
             User user, IUserDataManager? userDataManager, ILogger? logger, FieldRequirements fieldReqs,
             IReadOnlyDictionary<int, OperandFactory.ReferenceMetadata>? groupReferenceMetadata, List<string> similarityComparisonFields,
-            List<List<Func<Operand, bool>>> compiledRules, bool hasAnyRules, RefreshQueueService.RefreshCache refreshCache)
+            List<List<Func<Operand, bool>>> compiledRules, bool hasAnyRules, RefreshQueueService.RefreshCache refreshCache, bool expandSeries)
         {
             var results = new List<BaseItem>();
 
@@ -3702,18 +3707,19 @@ namespace Jellyfin.Plugin.SmartLists.Core
 
                     try
                     {
-                        var operand = OperandFactory.GetMediaType(libraryManager, item, user, userDataManager, UserManager, logger, extractionOptions, refreshCache);
-
-                        bool matches = MatchAndRecord(item, operand, hasAnyRules, compiledRules, groupReferenceMetadata, similarityComparisonFields, libraryManager, user, logger);
-
-                        // With episode expansion on, a series is also kept when it expands for a rule group. The
-                        // groups are recorded either way: its episodes only come in through those
-                        if (item is Series series && ShouldExpandEpisodesForCollections())
+                        // A series standing in for its episodes is judged by its series-level rules alone
+                        if (expandSeries && item is Series series)
                         {
-                            matches |= KeepSeriesForExpansion(series, operand, libraryManager, user, userDataManager, logger, fieldReqs, groupReferenceMetadata, similarityComparisonFields, compiledRules, refreshCache);
+                            if (KeepSeriesForExpansion(series, libraryManager, user, userDataManager, logger, fieldReqs, groupReferenceMetadata, similarityComparisonFields, compiledRules, refreshCache))
+                            {
+                                results.Add(item);
+                            }
+                            continue;
                         }
 
-                        if (matches)
+                        var operand = OperandFactory.GetMediaType(libraryManager, item, user, userDataManager, UserManager, logger, extractionOptions, refreshCache);
+
+                        if (MatchAndRecord(item, operand, hasAnyRules, compiledRules, groupReferenceMetadata, similarityComparisonFields, libraryManager, user, logger))
                         {
                             results.Add(item);
                         }
