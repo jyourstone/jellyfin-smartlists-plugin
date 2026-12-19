@@ -44,7 +44,6 @@ echo "Restarting Jellyfin container to apply changes..."
 
 # Stop the existing container (if any) and start a new one with the updated plugin files.
 docker compose down
-docker container prune -f
 docker compose up --detach
 
 echo ""
