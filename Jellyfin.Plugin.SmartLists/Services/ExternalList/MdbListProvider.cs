@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Net.Http;
 using System.Text;
@@ -13,12 +14,14 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
 {
     /// <summary>
     /// Fetches list items from the MDBList API (api.mdblist.com).
-    /// Supports URLs like https://mdblist.com/lists/{username}/{listname}
-    /// and official lists like https://mdblist.com/lists/official/{movies|shows}/{listname}
+    /// Supports URLs like https://mdblist.com/lists/{username}/{listname},
+    /// official lists like https://mdblist.com/lists/official/{movies|shows}/{listname}
+    /// and franchise pages like https://mdblist.com/franchises/{name}
     /// </summary>
     public partial class MdbListProvider : IExternalListProvider
     {
         private const string ApiBaseUrl = "https://api.mdblist.com";
+        private const string SystemUsername = "system";
         private const int PageSize = 1000;
 
         private const string JustWatchChartSlug = "justwatch-streaming-charts";
@@ -59,7 +62,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
             var (username, listname, mediaType) = ParseMdbListUrl(url);
             if (username == null || listname == null)
             {
-                _logger.LogWarning("Could not parse MDBList URL: {Url}. Expected format: https://mdblist.com/lists/{{username}}/{{listname}} or https://mdblist.com/lists/official/{{movies|shows}}/{{listname}}", url);
+                _logger.LogWarning("Could not parse MDBList URL: {Url}. Expected format: https://mdblist.com/lists/{{username}}/{{listname}}, https://mdblist.com/lists/official/{{movies|shows}}/{{listname}} or https://mdblist.com/franchises/{{name}}", url);
                 return result;
             }
 
@@ -71,9 +74,23 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
             }
 
             var mediaTypeFilter = mediaType == null ? string.Empty : "&mediatype=" + mediaType;
-            var firstPageUrl = $"{ApiBaseUrl}/lists/{Uri.EscapeDataString(username)}/{Uri.EscapeDataString(listname)}/items?apikey={Uri.EscapeDataString(apiKey)}&limit={PageSize}{mediaTypeFilter}";
+            var listPath = $"{Uri.EscapeDataString(username)}/{Uri.EscapeDataString(listname)}";
 
             var httpClient = _httpClientFactory.CreateClient("MdbList");
+
+            // Franchise pages are lists of MDBList's own "system" user. The API answers their by-name
+            // items request with empty arrays, so they are fetched by list id instead. A failed lookup
+            // is thrown, outside the try below that would swallow it: ExternalListService then leaves
+            // the smart lists unchanged, where an empty result would empty them
+            if (string.Equals(username, SystemUsername, StringComparison.OrdinalIgnoreCase))
+            {
+                using var listResponse = await httpClient.GetAsync($"{ApiBaseUrl}/lists/{listPath}?apikey={Uri.EscapeDataString(apiKey)}", cancellationToken).ConfigureAwait(false);
+                var listId = ParseListId(await listResponse.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false))
+                    ?? throw new HttpRequestException($"MDBList returned no list for this URL (HTTP {(int)listResponse.StatusCode})");
+                listPath = listId.ToString(CultureInfo.InvariantCulture);
+            }
+
+            var firstPageUrl = $"{ApiBaseUrl}/lists/{listPath}/items?apikey={Uri.EscapeDataString(apiKey)}&limit={PageSize}{mediaTypeFilter}";
             string? cursor = null;
             int position = 0;
 
@@ -296,11 +313,28 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
         }
 
         /// <summary>
+        /// Reads the list id from a list details response, an array holding the one list.
+        /// </summary>
+        internal static long? ParseListId(string json)
+        {
+            try
+            {
+                return JsonSerializer.Deserialize<MdbListDetails[]>(json)?.FirstOrDefault()?.Id;
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
         /// Parses a MDBList URL into username, list name and optional media type filter.
         /// Supports: https://mdblist.com/lists/{username}/{listname}
         ///           https://mdblist.com/lists/official/{movies|shows}/{listname}
+        ///           https://mdblist.com/franchises/{name}
         /// Official lists live under the reserved "official" username and combine movies and shows;
-        /// the web URL's media segment maps to the API's mediatype query filter.
+        /// the web URL's media segment maps to the API's mediatype query filter. A franchise page is
+        /// the list of that name under the "system" username.
         /// </summary>
         internal static (string? Username, string? ListName, string? MediaType) ParseMdbListUrl(string url)
         {
@@ -317,6 +351,12 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                 return (match.Groups[1].Value, match.Groups[2].Value, null);
             }
 
+            var franchise = MdbListFranchiseUrlPattern().Match(url);
+            if (franchise.Success)
+            {
+                return (SystemUsername, franchise.Groups[1].Value, null);
+            }
+
             return (null, null, null);
         }
 
@@ -325,5 +365,8 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
 
         [GeneratedRegex(@"mdblist\.com/lists/([^/]+)/([^/?#]+)", RegexOptions.IgnoreCase)]
         private static partial Regex MdbListUrlPattern();
+
+        [GeneratedRegex(@"mdblist\.com/franchises/([^/?#]+)", RegexOptions.IgnoreCase)]
+        private static partial Regex MdbListFranchiseUrlPattern();
     }
 }

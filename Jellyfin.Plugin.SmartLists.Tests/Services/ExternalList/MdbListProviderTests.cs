@@ -19,12 +19,31 @@ public class MdbListProviderTests
     [InlineData("https://mdblist.com/lists/official/movies/justwatch-streaming-charts?locale=en_US&rank=1&provider=&genre=", "official", "justwatch-streaming-charts", "movie")]  // web-only filters ignored
     [InlineData("https://MDBLIST.COM/lists/official/SHOWS/popular", "official", "popular", "show")]  // case-insensitive
     [InlineData("https://mdblist.com/lists/official/popular", "official", "popular", null)]  // no media segment: combined list
+    [InlineData("https://mdblist.com/franchises/dc-extended-universe", "system", "dc-extended-universe", null)]  // discussion #590: a franchise page is a "system" list
+    [InlineData("https://mdblist.com/franchises/dc-extended-universe/?sort=score", "system", "dc-extended-universe", null)]
+    [InlineData("https://MDBLIST.com/Franchises/james-bond", "system", "james-bond", null)]
+    [InlineData("https://mdblist.com/lists/system/dc-extended-universe", "system", "dc-extended-universe", null)]  // the page's own "Copy list url"
+    [InlineData("https://mdblist.com/franchises/", null, null, null)]
     [InlineData("https://mdblist.com/lists/jxduffy", null, null, null)]  // missing list name
     [InlineData("https://mdblist.com/lists/", null, null, null)]
     [InlineData("not-a-url", null, null, null)]
     public void ParseMdbListUrl_ExtractsUserListAndOfficialForms(string url, string? username, string? listname, string? mediaType)
     {
         Assert.Equal((username, listname, mediaType), MdbListProvider.ParseMdbListUrl(url));
+    }
+
+    // Discussion #590: a "system" list is fetched by id, read from the list details response. The API
+    // returns an array holding the one list.
+    [Theory]
+    [InlineData("""[{"id": 237107, "user_name": "system", "slug": "dc-extended-universe", "items": 17}]""", 237107L)]
+    [InlineData("[]", null)]
+    [InlineData("""[{"name": "no id here"}]""", null)]
+    [InlineData("""{"error": "list not found"}""", null)]
+    [InlineData("""[{"id": "not-a-number"}]""", null)]
+    [InlineData("<html>Bad Gateway</html>", null)]
+    public void ParseListId_ReadsTheIdOfTheOneListReturned(string json, long? expected)
+    {
+        Assert.Equal(expected, MdbListProvider.ParseListId(json));
     }
 
     // The JustWatch official page is a live chart; its website filters share names with the chart API.

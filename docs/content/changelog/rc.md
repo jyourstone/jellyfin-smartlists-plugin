@@ -13,6 +13,13 @@ A non-zero final segment is the RC number — older entries instead number the R
 itself (`v10.10.10.0-rc3`), which is the scheme used before the number moved into the version.
 
 
+## Unreleased
+
+**Features**
+
+- MDBList **franchise** pages work as an External List, for example `https://mdblist.com/franchises/dc-extended-universe` ([MDBList](../user-guide/external-lists.md#mdblist), [#590](https://github.com/jyourstone/jellyfin-smartlists-plugin/discussions/590)).
+
+
 ## v12.4.0.1-rc
 
 *2026-12-07 · [release notes](https://github.com/jyourstone/jellyfin-smartlists-plugin/releases/tag/v12.4.0.1-rc)*
