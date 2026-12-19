@@ -56,6 +56,12 @@ public class AutoRefreshParentFavoriteTests
         Assert.True(AutoRefreshService.IsParentFavoriteTrigger(album, favoriteMayHaveChanged: true));
         Assert.True(AutoRefreshService.IsParentFavoriteTrigger(season, favoriteMayHaveChanged: true));
 
+        // An artist that is nobody's folder is not a folder to the server, but it is the parent of
+        // its albums and tracks all the same (issue #586).
+        var artist = new MediaBrowser.Controller.Entities.Audio.MusicArtist { Id = Guid.NewGuid(), Name = "Miles Davis" };
+        Assert.False(artist.IsFolder);
+        Assert.True(AutoRefreshService.IsParentFavoriteTrigger(artist, favoriteMayHaveChanged: true));
+
         // A leaf item is routed by its own media type already.
         Assert.False(AutoRefreshService.IsParentFavoriteTrigger(track, favoriteMayHaveChanged: true));
 

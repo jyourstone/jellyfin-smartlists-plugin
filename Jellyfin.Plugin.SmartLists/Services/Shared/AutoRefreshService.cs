@@ -14,6 +14,7 @@ using Jellyfin.Plugin.SmartLists.Services.Playlists;
 using Jellyfin.Plugin.SmartLists.Services.Abstractions;
 using Jellyfin.Plugin.SmartLists.Utilities;
 using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Entities.Audio;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Entities;
 using Microsoft.Extensions.Logging;
@@ -1182,11 +1183,12 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
         /// <summary>
         /// (Un)favoriting a container (album, series, season, folder) can flip the parent-favorite
         /// state of everything beneath it. Other user-data changes on a container (played, play count)
-        /// cannot, so they don't queue the parent-favorite lists.
+        /// cannot, so they don't queue the parent-favorite lists. An artist counts as the parent of its
+        /// albums and tracks even when it is nobody's folder, and then it is not a folder to the server.
         /// </summary>
         internal static bool IsParentFavoriteTrigger(BaseItem item, bool favoriteMayHaveChanged)
         {
-            return favoriteMayHaveChanged && item.IsFolder;
+            return favoriteMayHaveChanged && (item.IsFolder || item is MusicArtist);
         }
 
         /// <summary>

@@ -19,8 +19,11 @@ namespace Jellyfin.Plugin.SmartLists.Core.QueryEngine.Prefilters
     /// 2. GetItemIds(AncestorIds = containerIds) for everything physically under the matched
     ///    containers - the DB's transitive parent chain + GetCollectionFolders, the same
     ///    edges the plugin walk follows.
-    /// Candidates = direct matches UNION descendants. Superset holds because OnlyParent*
-    /// only narrows the plugin match and final per-item evaluation always still runs.
+    /// 3. Music: GetItemIds(AlbumArtistIds = matching artists). The walk counts an album's album
+    ///    artists as its parents in any folder layout, and an album kept beside its artist's
+    ///    folder (or with no artist folder at all) is not under that artist in the DB.
+    /// Candidates = direct matches UNION descendants UNION items by album artist. Superset holds
+    /// because OnlyParent* only narrows the plugin match and final per-item evaluation always still runs.
     ///
     /// Inheritance edges the DB does NOT model, and how each is kept safe:
     /// - Extras inherit via GetOwner(), which writes no AncestorIds rows. Extras are
@@ -344,9 +347,9 @@ namespace Jellyfin.Plugin.SmartLists.Core.QueryEngine.Prefilters
         }
 
         /// <summary>
-        /// Runs the shared two-query expansion: value-filtered direct matches over all item
-        /// types, then descendants of every value-carrying container via AncestorIds, with
-        /// the conservative CollectionFolder guard. All queries run user-neutral with
+        /// Runs the shared expansion: value-filtered direct matches over all item types,
+        /// descendants of every value-carrying container via AncestorIds, with the
+        /// conservative CollectionFolder guard, and the items of value-carrying album artists. All queries run user-neutral with
         /// GroupByPresentationUniqueKey pinned off (the constructor default collapses
         /// alternate versions when a user is set); visibility is restored by the caller
         /// intersecting with the already user-scoped pool.
@@ -397,9 +400,24 @@ namespace Jellyfin.Plugin.SmartLists.Core.QueryEngine.Prefilters
                 result.UnionWith(context.LibraryManager.GetItemIds(descendantsQuery));
             }
 
+            // Step 3. The artists need a query of their own: one that is nobody's folder is not a
+            // folder at all (MusicArtist.IsFolder), so the container query above never returns it
+            var artistQuery = new InternalItemsQuery { GroupByPresentationUniqueKey = false, IncludeItemTypes = [BaseItemKind.MusicArtist] };
+            applyValueFilter(artistQuery);
+            var artistIds = context.LibraryManager.GetItemIds(artistQuery);
+            if (artistIds.Count > 0)
+            {
+                var albumArtistQuery = new InternalItemsQuery
+                {
+                    GroupByPresentationUniqueKey = false,
+                    AlbumArtistIds = [.. artistIds],
+                };
+                result.UnionWith(context.LibraryManager.GetItemIds(albumArtistQuery));
+            }
+
             context.Logger?.LogDebug(
-                "Parent-values prefilter: {Field} {Operator} -> {DirectCount} direct matches + {ContainerCount} containers -> {CandidateCount} candidates in {Ms}ms",
-                expression.MemberName, expression.Operator, direct.Count, containerIds.Count, result.Count, stopwatch.ElapsedMilliseconds);
+                "Parent-values prefilter: {Field} {Operator} -> {DirectCount} direct matches + {ContainerCount} containers + {ArtistCount} artists -> {CandidateCount} candidates in {Ms}ms",
+                expression.MemberName, expression.Operator, direct.Count, containerIds.Count, artistIds.Count, result.Count, stopwatch.ElapsedMilliseconds);
             return result;
         }
 

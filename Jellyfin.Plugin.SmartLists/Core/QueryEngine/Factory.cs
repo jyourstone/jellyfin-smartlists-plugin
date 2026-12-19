@@ -2332,7 +2332,7 @@ namespace Jellyfin.Plugin.SmartLists.Core.QueryEngine
         {
             try
             {
-                var values = AncestorValueResolver.Resolve(baseItem, libraryManager, cache.AncestorValuesById, logger);
+                var values = AncestorValueResolver.Resolve(baseItem, libraryManager, cache.AncestorValuesById, cache.AlbumArtists, logger);
                 if (wantTags) { operand.ParentTags = values.Tags; }
                 if (wantStudios) { operand.ParentStudios = values.Studios; }
                 if (wantGenres)
@@ -2366,7 +2366,7 @@ namespace Jellyfin.Plugin.SmartLists.Core.QueryEngine
         {
             try
             {
-                var ancestors = AncestorValueResolver.ResolveAncestors(baseItem, libraryManager, cache.AncestorItemsById, logger);
+                var ancestors = AncestorValueResolver.ResolveAncestors(baseItem, libraryManager, cache.AncestorItemsById, cache.AlbumArtists, logger);
                 operand.ParentIsFavoriteByUser[user.Id.ToString("N")] = AnyAncestorIsFavorite(ancestors, user, userDataManager, cache);
 
                 if (additionalUserIds == null)

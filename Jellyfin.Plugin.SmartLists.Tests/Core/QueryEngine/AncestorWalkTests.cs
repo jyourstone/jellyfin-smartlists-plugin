@@ -28,7 +28,7 @@ public class AncestorWalkTests
     private static ConcurrentDictionary<Guid, AncestorValues> NewMemo() => new();
 
     private static AncestorValues Resolve(BaseItem item, ConcurrentDictionary<Guid, AncestorValues>? memo = null)
-        => AncestorValueResolver.Resolve(item, BaseItem.LibraryManager, memo ?? NewMemo(), null);
+        => AncestorValueResolver.Resolve(item, BaseItem.LibraryManager, memo ?? NewMemo(), new(), null);
 
     // ---------------------------------------------------------------------------------------
     // The walk itself
@@ -417,7 +417,7 @@ public class AncestorWalkTests
     // ---------------------------------------------------------------------------------------
 
     private static IReadOnlyList<BaseItem> Ancestors(BaseItem item, ConcurrentDictionary<Guid, IReadOnlyList<BaseItem>>? memo = null)
-        => AncestorValueResolver.ResolveAncestors(item, BaseItem.LibraryManager, memo ?? new(), null);
+        => AncestorValueResolver.ResolveAncestors(item, BaseItem.LibraryManager, memo ?? new(), new(), null);
 
     /// <summary>
     /// Parent favorites walk EVERY ancestor - season, series, top folder AND the library, which is

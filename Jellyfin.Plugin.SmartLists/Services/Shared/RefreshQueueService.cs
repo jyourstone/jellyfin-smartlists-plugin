@@ -361,6 +361,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
                 {
                     cache.AncestorValuesById.Clear();
                     cache.AncestorItemsById.Clear();
+                    cache.AlbumArtists.Clear();
                 }
             }
         }
@@ -1024,6 +1025,12 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
             /// Cleared per queue item alongside AncestorValuesById (see ProcessQueueItemAsync).
             /// </summary>
             public ConcurrentDictionary<Guid, IReadOnlyList<BaseItem>> AncestorItemsById { get; } = new();
+
+            /// <summary>
+            /// The library's artists by name, for the ancestor walk: a music item's album artists count
+            /// as its parents in any folder layout. Cleared with the two ancestor caches above.
+            /// </summary>
+            public AlbumArtistIndex AlbumArtists { get; } = new();
 
             public ConcurrentDictionary<Guid, CategorizedPeople> ItemPeople { get; } = new();
             

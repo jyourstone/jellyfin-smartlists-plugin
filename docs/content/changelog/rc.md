@@ -18,6 +18,7 @@ itself (`v10.10.10.0-rc3`), which is the scheme used before the number moved int
 **Features**
 
 - MDBList **franchise** pages work as an External List, for example `https://mdblist.com/franchises/dc-extended-universe` ([MDBList](../user-guide/external-lists.md#mdblist), [#590](https://github.com/jyourstone/jellyfin-smartlists-plugin/discussions/590)).
+- For music, the **album artist** now counts as a parent in any folder layout. A tag, genre, studio or favorite on an artist was only seen by the parent options when the album sat inside the artist's folder; it now also applies when albums are kept side by side in one folder, such as `Artist - Album` ([Parent metadata options](../user-guide/fields-and-operators.md#parent-metadata-options), [#586](https://github.com/jyourstone/jellyfin-smartlists-plugin/issues/586)). Lists that use a parent option on such a library can match more items than before.
 
 **Bug Fixes**
 
