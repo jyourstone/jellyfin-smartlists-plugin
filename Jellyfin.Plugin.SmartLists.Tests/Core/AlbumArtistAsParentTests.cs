@@ -154,6 +154,32 @@ public class AlbumArtistAsParentTests
         Assert.Equal(["artisttag"], Resolve(track).Tags);
     }
 
+    /// <summary>A library whose every query fails.</summary>
+    public class FailingLibrary : System.Reflection.DispatchProxy
+    {
+        protected override object? Invoke(System.Reflection.MethodInfo? targetMethod, object?[]? args)
+            => throw new InvalidOperationException("database is busy");
+    }
+
+    // When the artists cannot be read, the walk carries on without them, but the index says so: the
+    // services check it before writing and leave the list unchanged instead of dropping every match
+    // that comes from an album artist.
+    [Fact]
+    public void AlbumArtistIndex_WhenTheArtistsCannotBeRead_ReportsItUntilCleared()
+    {
+        var library = System.Reflection.DispatchProxy.Create<MediaBrowser.Controller.Library.ILibraryManager, FailingLibrary>();
+        var index = new AlbumArtistIndex();
+        Assert.False(index.LoadFailed);
+
+        Assert.Empty(index.Find("Anyone", library, null));
+        Assert.True(index.LoadFailed);
+
+        index.Clear();
+        Assert.False(index.LoadFailed);
+        Assert.Empty(index.Find(Guid.NewGuid().ToString("N"), BaseItem.LibraryManager, null));
+        Assert.False(index.LoadFailed);
+    }
+
     // Parent favorites read the ancestor items: the artist is among them.
     [Fact]
     public void ResolveAncestors_FlatLayout_IncludesTheAlbumArtist()

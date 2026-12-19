@@ -137,16 +137,26 @@ namespace Jellyfin.Plugin.SmartLists.Core.QueryEngine
     {
         private ILookup<string, BaseItem>? _byName;
 
+        /// <summary>
+        /// Gets a value indicating whether the artists could not be read. Every match that comes from an
+        /// album artist is then missing, so the refresh must leave its list as it is.
+        /// </summary>
+        public bool LoadFailed { get; private set; }
+
         internal IEnumerable<BaseItem> Find(string name, ILibraryManager libraryManager, ILogger? logger)
             => (_byName ??= Load(libraryManager, logger))[name.GetCleanValue()];
 
         /// <summary>Drops the loaded artists, so the next lookup reads them again.</summary>
-        public void Clear() => _byName = null;
+        public void Clear()
+        {
+            _byName = null;
+            LoadFailed = false;
+        }
 
         // A query, not ILibraryManager.GetArtist: that one CREATES the artist, folder and all, for a
         // name it does not know. All artists at once, because a list that walks a whole music
         // library would otherwise ask for each of them
-        private static ILookup<string, BaseItem> Load(ILibraryManager libraryManager, ILogger? logger)
+        private ILookup<string, BaseItem> Load(ILibraryManager libraryManager, ILogger? logger)
         {
             IReadOnlyList<BaseItem> artists = [];
             try
@@ -156,6 +166,7 @@ namespace Jellyfin.Plugin.SmartLists.Core.QueryEngine
             catch (Exception ex)
             {
                 logger?.LogWarning(ex, "SmartLists failed to load the artists for album artist lookups");
+                LoadFailed = true;
             }
 
             return artists.Where(artist => !string.IsNullOrWhiteSpace(artist.Name)).ToLookup(artist => artist.Name.GetCleanValue(), StringComparer.Ordinal);
