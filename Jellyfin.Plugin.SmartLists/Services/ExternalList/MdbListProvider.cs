@@ -49,15 +49,25 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
         }
 
         /// <inheritdoc />
-        public async Task<ExternalListResult> FetchListAsync(string url, CancellationToken cancellationToken, int maxItems = 0)
+        public Task<ExternalListResult> FetchListAsync(string url, CancellationToken cancellationToken, int maxItems = 0)
         {
-            var result = new ExternalListResult();
-
             var apiKey = Plugin.Instance?.Configuration?.MdbListApiKey ?? string.Empty;
             if (string.IsNullOrWhiteSpace(apiKey))
             {
                 throw new InvalidOperationException("MDBList API key is not configured. Set the API key in Settings > External Lists.");
             }
+
+            return FetchListAsync(url, apiKey, maxItems, cancellationToken);
+        }
+
+        /// <summary>
+        /// Fetches the list with the given API key. A request that fails is thrown, never returned as an
+        /// empty or shortened list: ExternalListService then leaves the smart lists unchanged and reports
+        /// the URL, where an empty result would empty them (or match the whole library for "not equals").
+        /// </summary>
+        internal async Task<ExternalListResult> FetchListAsync(string url, string apiKey, int maxItems, CancellationToken cancellationToken)
+        {
+            var result = new ExternalListResult();
 
             var (username, listname, mediaType) = ParseMdbListUrl(url);
             if (username == null || listname == null)
@@ -79,14 +89,13 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
             var httpClient = _httpClientFactory.CreateClient("MdbList");
 
             // Franchise pages are lists of MDBList's own "system" user. The API answers their by-name
-            // items request with empty arrays, so they are fetched by list id instead. A failed lookup
-            // is thrown, outside the try below that would swallow it: ExternalListService then leaves
-            // the smart lists unchanged, where an empty result would empty them
+            // items request with empty arrays, so they are fetched by list id instead
             if (string.Equals(username, SystemUsername, StringComparison.OrdinalIgnoreCase))
             {
                 using var listResponse = await httpClient.GetAsync($"{ApiBaseUrl}/lists/{listPath}?apikey={Uri.EscapeDataString(apiKey)}", cancellationToken).ConfigureAwait(false);
+                listResponse.EnsureSuccessStatusCode();
                 var listId = ParseListId(await listResponse.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false))
-                    ?? throw new HttpRequestException($"MDBList returned no list for this URL (HTTP {(int)listResponse.StatusCode})");
+                    ?? throw new HttpRequestException("MDBList returned no list for this URL");
                 listPath = listId.ToString(CultureInfo.InvariantCulture);
             }
 
@@ -103,12 +112,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                     var apiUrl = cursor == null ? firstPageUrl : firstPageUrl + "&cursor=" + Uri.EscapeDataString(cursor);
 
                     using var response = await httpClient.GetAsync(apiUrl, cancellationToken).ConfigureAwait(false);
-
-                    if (!response.IsSuccessStatusCode)
-                    {
-                        _logger.LogWarning("MDBList API returned {StatusCode} for list {Username}/{ListName}", response.StatusCode, username, listname);
-                        break;
-                    }
+                    response.EnsureSuccessStatusCode();
 
                     var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 
@@ -137,8 +141,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                         }
                         catch (JsonException ex2)
                         {
-                            _logger.LogWarning(ex2, "Failed to parse MDBList API response for {Username}/{ListName}", username, listname);
-                            break;
+                            throw new HttpRequestException("MDBList returned a response that could not be read", ex2);
                         }
                     }
 
@@ -161,9 +164,10 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                 _logger.LogDebug("MDBList fetch cancelled for {Username}/{ListName}", username, listname);
                 throw;
             }
-            catch (HttpRequestException ex)
+            catch (HttpRequestException)
             {
-                _logger.LogWarning(ex, "HTTP error fetching MDBList {Username}/{ListName}", username, listname);
+                // Also on a later page: half a list returned as complete would drop the rest from the smart list
+                throw;
             }
             catch (Exception ex)
             {
@@ -190,25 +194,21 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
             var httpClient = _httpClientFactory.CreateClient("MdbList");
             int position = 0;
 
+            using var response = await httpClient.GetAsync(apiUrl, cancellationToken).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+
+            var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                using var response = await httpClient.GetAsync(apiUrl, cancellationToken).ConfigureAwait(false);
-                if (!response.IsSuccessStatusCode)
-                {
-                    _logger.LogWarning("MDBList API returned {StatusCode} for JustWatch {MediaType} chart", response.StatusCode, mediaType);
-                    return result;
-                }
-
-                var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
                 var chart = JsonSerializer.Deserialize<MdbListJustWatchChartResponse>(json);
                 foreach (var item in chart?.Results ?? [])
                 {
                     AddItemIds(item, result, ref position, GetItemKind(item.MediaType ?? mediaType));
                 }
             }
-            catch (Exception ex) when (ex is HttpRequestException or JsonException)
+            catch (JsonException ex)
             {
-                _logger.LogWarning(ex, "Error fetching MDBList JustWatch {MediaType} chart", mediaType);
+                throw new HttpRequestException("MDBList returned a response that could not be read", ex);
             }
 
             result.TotalItems = position;

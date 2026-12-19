@@ -1,5 +1,7 @@
+using System.Net;
 using System.Text.Json;
 using Jellyfin.Plugin.SmartLists.Services.ExternalList;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Jellyfin.Plugin.SmartLists.Tests.Services.ExternalList;
 
@@ -44,6 +46,100 @@ public class MdbListProviderTests
     public void ParseListId_ReadsTheIdOfTheOneListReturned(string json, long? expected)
     {
         Assert.Equal(expected, MdbListProvider.ParseListId(json));
+    }
+
+    /// <summary>Answers each request from a path-to-response table and records the paths asked for.</summary>
+    private sealed class StubApi(Dictionary<string, (HttpStatusCode Status, string Body)> responses) : HttpMessageHandler, IHttpClientFactory
+    {
+        public List<string> Requests { get; } = [];
+
+        public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            Requests.Add(path);
+            var (status, body) = responses.TryGetValue(path, out var known) ? known : (HttpStatusCode.NotFound, """{"error": "not found"}""");
+            return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body) });
+        }
+    }
+
+    private const string TwoMovies = """{"movies": [{"id": 1, "imdb_id": "tt0770828", "title": "Man of Steel"}, {"id": 2, "imdb_id": "tt2975590", "title": "Batman v Superman"}], "shows": []}""";
+
+    private static Task<ExternalListResult> Fetch(StubApi api, string url)
+        => new MdbListProvider(api, NullLogger<MdbListProvider>.Instance).FetchListAsync(url, "key", 0, CancellationToken.None);
+
+    // Discussion #590: the by-name items request of a "system" list comes back empty, so the list is
+    // looked up first and its items are fetched by id. Both URL forms of a franchise take that route.
+    [Theory]
+    [InlineData("https://mdblist.com/franchises/dc-extended-universe")]
+    [InlineData("https://mdblist.com/lists/system/dc-extended-universe")]
+    public async Task FetchList_Franchise_LooksUpTheListIdAndFetchesItsItemsById(string url)
+    {
+        var api = new StubApi(new()
+        {
+            ["/lists/system/dc-extended-universe"] = (HttpStatusCode.OK, """[{"id": 237107, "user_name": "system"}]"""),
+            ["/lists/system/dc-extended-universe/items"] = (HttpStatusCode.OK, """{"movies": [], "shows": []}"""),
+            ["/lists/237107/items"] = (HttpStatusCode.OK, TwoMovies),
+        });
+
+        var result = await Fetch(api, url);
+
+        Assert.Equal(["/lists/system/dc-extended-universe", "/lists/237107/items"], api.Requests);
+        Assert.Equal(2, result.TotalItems);
+        Assert.Equal(["tt0770828", "tt2975590"], result.Entries.Select(e => e.ImdbId));
+    }
+
+    // A franchise that cannot be looked up is a failed fetch, not an empty list: the exception is what
+    // makes ExternalListService leave the smart lists unchanged.
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound, """{"error": "list not found"}""")]
+    [InlineData(HttpStatusCode.TooManyRequests, "")]
+    [InlineData(HttpStatusCode.OK, "[]")]
+    public async Task FetchList_FranchiseLookupWithoutAList_ThrowsAndAsksForNoItems(HttpStatusCode status, string body)
+    {
+        var api = new StubApi(new() { ["/lists/system/no-such-franchise"] = (status, body) });
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => Fetch(api, "https://mdblist.com/franchises/no-such-franchise"));
+
+        Assert.Equal(["/lists/system/no-such-franchise"], api.Requests);
+    }
+
+    // The same goes for every other MDBList list: a failed or unreadable items response used to come
+    // back as an empty list, which emptied the smart list built from it.
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound, """{"error": "list not found"}""")]
+    [InlineData(HttpStatusCode.TooManyRequests, "")]
+    [InlineData(HttpStatusCode.InternalServerError, "<html>Server Error</html>")]
+    [InlineData(HttpStatusCode.OK, "<html>Bad Gateway</html>")]
+    public async Task FetchList_FailedItemsRequest_Throws(HttpStatusCode status, string body)
+    {
+        var api = new StubApi(new() { ["/lists/jxduffy/star-wars/items"] = (status, body) });
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => Fetch(api, "https://mdblist.com/lists/jxduffy/star-wars"));
+    }
+
+    // An ordinary list still goes by name in one request, and a list that really is empty is a result.
+    [Theory]
+    [InlineData(TwoMovies, 2)]
+    [InlineData("""{"movies": [], "shows": []}""", 0)]
+    public async Task FetchList_UserList_FetchesByNameAndAcceptsAnEmptyList(string body, int expected)
+    {
+        var api = new StubApi(new() { ["/lists/jxduffy/star-wars/items"] = (HttpStatusCode.OK, body) });
+
+        var result = await Fetch(api, "https://mdblist.com/lists/jxduffy/star-wars");
+
+        Assert.Equal(["/lists/jxduffy/star-wars/items"], api.Requests);
+        Assert.Equal(expected, result.TotalItems);
+    }
+
+    // The JustWatch chart has its own endpoint and follows the same rule.
+    [Fact]
+    public async Task FetchList_FailedJustWatchChartRequest_Throws()
+    {
+        var api = new StubApi(new() { ["/justwatch/streaming-charts/movie"] = (HttpStatusCode.ServiceUnavailable, "") });
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => Fetch(api, "https://mdblist.com/lists/official/movies/justwatch-streaming-charts"));
     }
 
     // The JustWatch official page is a live chart; its website filters share names with the chart API.

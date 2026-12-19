@@ -19,6 +19,10 @@ itself (`v10.10.10.0-rc3`), which is the scheme used before the number moved int
 
 - MDBList **franchise** pages work as an External List, for example `https://mdblist.com/franchises/dc-extended-universe` ([MDBList](../user-guide/external-lists.md#mdblist), [#590](https://github.com/jyourstone/jellyfin-smartlists-plugin/discussions/590)).
 
+**Bug Fixes**
+
+- An MDBList list that could not be fetched, for example at the rate limit, during a server error or after the list was removed, emptied the smart lists using it. They are now left unchanged and the refresh shows a warning with the URL ([External Lists](../user-guide/external-lists.md)).
+
 
 ## v12.4.0.1-rc
 
