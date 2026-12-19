@@ -14,6 +14,7 @@ using Jellyfin.Plugin.SmartLists.Services.Playlists;
 using Jellyfin.Plugin.SmartLists.Services.Abstractions;
 using Jellyfin.Plugin.SmartLists.Utilities;
 using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Entities.Audio;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Entities;
 using Microsoft.Extensions.Logging;
@@ -82,7 +83,11 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
         // Favoriting an album, series, season or folder fires UserDataSaved for that CONTAINER only, and the
         // media-type keys route it to MusicAlbum/Series/Season lists - so Audio/Episode lists that match on
         // an ancestor's favorite would never be queued. A favorite change on a folder item also reads this key.
-        private const string ParentFavoriteRoute = "@ParentFavorite";
+        internal const string ParentFavoriteRoute = "@ParentFavorite";
+
+        // The same for lists whose rules read Tags, Studios or Genres from parents: a metadata edit on an
+        // album, artist, series, season or folder fires ItemUpdated for that container only.
+        internal const string ParentValuesRoute = "@ParentValues";
 
         private volatile bool _cacheInitialized = false;
         private readonly object _cacheInvalidationLock = new();
@@ -242,7 +247,8 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
             {
                 try
                 {
-                    await HandleLibraryChangeAsync(e.Item, LibraryChangeType.Updated).ConfigureAwait(false);
+                    // A container's own metadata is what the items below it inherit
+                    await HandleLibraryChangeAsync(e.Item, LibraryChangeType.Updated, parentRoute: IsParentContainer(e.Item) ? ParentValuesRoute : null).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
@@ -275,7 +281,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
                         return;
                     }
 
-                    var parentFavoriteTrigger = IsParentFavoriteTrigger(item, favoriteMayHaveChanged);
+                    var parentRoute = IsParentFavoriteTrigger(item, favoriteMayHaveChanged) ? ParentFavoriteRoute : null;
 
                     _logger.LogDebug("Relevant user data change for item '{ItemName}' by user {UserId} - queuing for batched refresh",
                         item.Name, e.UserId);
@@ -286,7 +292,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
                         {
                             // Use batched processing to handle bulk operations efficiently
                             // The triggeringUserId allows filtering to OnAllChanges playlists only
-                            await HandleLibraryChangeAsync(item, LibraryChangeType.Updated, triggeringUserId: e.UserId, parentFavoriteTrigger: parentFavoriteTrigger).ConfigureAwait(false);
+                            await HandleLibraryChangeAsync(item, LibraryChangeType.Updated, triggeringUserId: e.UserId, parentRoute: parentRoute).ConfigureAwait(false);
                         }
                         catch (Exception ex)
                         {
@@ -414,7 +420,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
             }
         }
 
-        private async Task HandleLibraryChangeAsync(BaseItem item, LibraryChangeType changeType, Guid? triggeringUserId = null, bool parentFavoriteTrigger = false)
+        private async Task HandleLibraryChangeAsync(BaseItem item, LibraryChangeType changeType, Guid? triggeringUserId = null, string? parentRoute = null)
         {
             try
             {
@@ -432,11 +438,11 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
                 }
 
                 // Find playlists that might be affected by this change
-                var affectedPlaylistIds = await GetAffectedPlaylistsAsync(item, changeType, triggeringUserId, parentFavoriteTrigger).ConfigureAwait(false);
+                var affectedPlaylistIds = await GetAffectedPlaylistsAsync(item, changeType, triggeringUserId, parentRoute).ConfigureAwait(false);
 
                 // Find collections that might be affected by this change
                 // Collections don't use user-specific fields, so no triggeringUserId needed
-                var affectedCollectionIds = await GetAffectedCollectionsAsync(item, changeType, parentFavoriteTrigger).ConfigureAwait(false);
+                var affectedCollectionIds = await GetAffectedCollectionsAsync(item, changeType, parentRoute).ConfigureAwait(false);
 
                 if (affectedPlaylistIds.Any() || affectedCollectionIds.Any())
                 {
@@ -536,8 +542,8 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
                 return; // Skip playlists without ID
             }
 
-            // Parent-favorite lists are also registered under ParentFavoriteRoute (media-type cache only)
-            var routeKeys = UsesParentFavorite(playlist) ? mediaTypes.Append(ParentFavoriteRoute) : mediaTypes;
+            // Lists matching on parents are also registered under their parent routes (media-type cache only)
+            var routeKeys = mediaTypes.Concat(ParentRoutesOf(playlist));
             foreach (var mediaType in routeKeys)
             {
                 _mediaTypeToPlaylistsCache.AddOrUpdate(
@@ -786,8 +792,8 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
                 return;
             }
 
-            // Parent-favorite lists are also registered under ParentFavoriteRoute (media-type cache only)
-            var routeKeys = UsesParentFavorite(collection.ExpressionSets) ? mediaTypes.Append(ParentFavoriteRoute) : mediaTypes;
+            // Lists matching on parents are also registered under their parent routes (media-type cache only)
+            var routeKeys = mediaTypes.Concat(ParentRoutesOf(collection.ExpressionSets));
             foreach (var mediaType in routeKeys)
             {
                 _mediaTypeToCollectionsCache.AddOrUpdate(
@@ -872,19 +878,19 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
             }
         }
 
-        private async Task<List<string>> GetAffectedPlaylistsAsync(BaseItem item, LibraryChangeType changeType, Guid? triggeringUserId = null, bool parentFavoriteTrigger = false)
+        private async Task<List<string>> GetAffectedPlaylistsAsync(BaseItem item, LibraryChangeType changeType, Guid? triggeringUserId = null, string? parentRoute = null)
         {
             // Use cache for performance optimization if available
             if (_cacheInitialized)
             {
-                return await GetAffectedPlaylistsFromCacheAsync(item, changeType, triggeringUserId, parentFavoriteTrigger).ConfigureAwait(false);
+                return await GetAffectedPlaylistsFromCacheAsync(item, changeType, triggeringUserId, parentRoute).ConfigureAwait(false);
             }
 
             // Fallback to checking all playlists if cache not ready
-            return await GetAffectedPlaylistsFallbackAsync(item, changeType, triggeringUserId, parentFavoriteTrigger).ConfigureAwait(false);
+            return await GetAffectedPlaylistsFallbackAsync(item, changeType, triggeringUserId, parentRoute).ConfigureAwait(false);
         }
 
-        private async Task<List<string>> GetAffectedPlaylistsFromCacheAsync(BaseItem item, LibraryChangeType changeType, Guid? triggeringUserId = null, bool parentFavoriteTrigger = false)
+        private async Task<List<string>> GetAffectedPlaylistsFromCacheAsync(BaseItem item, LibraryChangeType changeType, Guid? triggeringUserId = null, string? parentRoute = null)
         {
             var affectedPlaylists = new HashSet<string>();
 
@@ -910,11 +916,11 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
                         affectedPlaylists.UnionWith(playlistIds.ToArray());
                     }
 
-                    // (Un)favoriting a container can flip the parent-favorite state of every item below it
-                    if (parentFavoriteTrigger &&
-                        _mediaTypeToPlaylistsCache.TryGetValue(ParentFavoriteRoute, out var parentFavoritePlaylistIds))
+                    // A change on a container can change what every item below it inherits
+                    if (parentRoute != null &&
+                        _mediaTypeToPlaylistsCache.TryGetValue(parentRoute, out var parentRoutePlaylistIds))
                     {
-                        affectedPlaylists.UnionWith(parentFavoritePlaylistIds.ToArray());
+                        affectedPlaylists.UnionWith(parentRoutePlaylistIds.ToArray());
                     }
                 }
 
@@ -938,11 +944,11 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error using cache to determine affected playlists for item {ItemName} - falling back", item.Name);
-                return await GetAffectedPlaylistsFallbackAsync(item, changeType, triggeringUserId, parentFavoriteTrigger).ConfigureAwait(false);
+                return await GetAffectedPlaylistsFallbackAsync(item, changeType, triggeringUserId, parentRoute).ConfigureAwait(false);
             }
         }
 
-        private async Task<List<string>> GetAffectedPlaylistsFallbackAsync(BaseItem item, LibraryChangeType changeType, Guid? triggeringUserId = null, bool parentFavoriteTrigger = false)
+        private async Task<List<string>> GetAffectedPlaylistsFallbackAsync(BaseItem item, LibraryChangeType changeType, Guid? triggeringUserId = null, string? parentRoute = null)
         {
             var affectedPlaylists = new List<string>();
 
@@ -958,9 +964,9 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
                     if (ShouldPlaylistRefreshForChangeType(playlist, changeType, triggeringUserId))
                     {
                         // Additional filtering: check if the item type matches the playlist's media types,
-                        // or a container's user data changed and the playlist matches on parent favorites
+                        // or a container changed and the playlist matches on what its parents carry
                         if (IsItemRelevantToPlaylist(item, playlist) ||
-                            (parentFavoriteTrigger && UsesParentFavorite(playlist)))
+                            (parentRoute != null && ParentRoutesOf(playlist).Contains(parentRoute)))
                         {
                             // User-specific filtering for UserData events (playback status changes)
                             if (triggeringUserId.HasValue && !IsUserRelevantToPlaylist(triggeringUserId.Value, playlist))
@@ -989,19 +995,19 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
             return affectedPlaylists;
         }
 
-        private async Task<List<string>> GetAffectedCollectionsAsync(BaseItem item, LibraryChangeType changeType, bool parentFavoriteTrigger = false)
+        private async Task<List<string>> GetAffectedCollectionsAsync(BaseItem item, LibraryChangeType changeType, string? parentRoute = null)
         {
             // Use cache for performance optimization if available
             if (_cacheInitialized)
             {
-                return await GetAffectedCollectionsFromCacheAsync(item, changeType, parentFavoriteTrigger).ConfigureAwait(false);
+                return await GetAffectedCollectionsFromCacheAsync(item, changeType, parentRoute).ConfigureAwait(false);
             }
 
             // Fallback to checking all collections if cache not ready
-            return await GetAffectedCollectionsFallbackAsync(item, changeType, parentFavoriteTrigger).ConfigureAwait(false);
+            return await GetAffectedCollectionsFallbackAsync(item, changeType, parentRoute).ConfigureAwait(false);
         }
 
-        private async Task<List<string>> GetAffectedCollectionsFromCacheAsync(BaseItem item, LibraryChangeType changeType, bool parentFavoriteTrigger = false)
+        private async Task<List<string>> GetAffectedCollectionsFromCacheAsync(BaseItem item, LibraryChangeType changeType, string? parentRoute = null)
         {
             var affectedCollections = new HashSet<string>();
 
@@ -1039,11 +1045,11 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
                         }
                     }
 
-                    // (Un)favoriting a container can flip the parent-favorite state of every item below it
-                    if (parentFavoriteTrigger &&
-                        _mediaTypeToCollectionsCache.TryGetValue(ParentFavoriteRoute, out var parentFavoriteCollectionIds))
+                    // A change on a container can change what every item below it inherits
+                    if (parentRoute != null &&
+                        _mediaTypeToCollectionsCache.TryGetValue(parentRoute, out var parentRouteCollectionIds))
                     {
-                        affectedCollections.UnionWith(parentFavoriteCollectionIds.ToArray());
+                        affectedCollections.UnionWith(parentRouteCollectionIds.ToArray());
                     }
                 }
 
@@ -1058,11 +1064,11 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error using cache to determine affected collections for item {ItemName} - falling back", item.Name);
-                return await GetAffectedCollectionsFallbackAsync(item, changeType, parentFavoriteTrigger).ConfigureAwait(false);
+                return await GetAffectedCollectionsFallbackAsync(item, changeType, parentRoute).ConfigureAwait(false);
             }
         }
 
-        private async Task<List<string>> GetAffectedCollectionsFallbackAsync(BaseItem item, LibraryChangeType changeType, bool parentFavoriteTrigger = false)
+        private async Task<List<string>> GetAffectedCollectionsFallbackAsync(BaseItem item, LibraryChangeType changeType, string? parentRoute = null)
         {
             var affectedCollections = new List<string>();
 
@@ -1078,9 +1084,9 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
                     if (ShouldCollectionRefreshForChangeType(collection, changeType))
                     {
                         // Additional filtering: check if the item type matches the collection's media types,
-                        // or a container's user data changed and the collection matches on parent favorites
+                        // or a container changed and the collection matches on what its parents carry
                         if (IsItemRelevantToCollection(item, collection) ||
-                            (parentFavoriteTrigger && UsesParentFavorite(collection.ExpressionSets)))
+                            (parentRoute != null && ParentRoutesOf(collection.ExpressionSets).Contains(parentRoute)))
                         {
                             if (!string.IsNullOrEmpty(collection.Id))
                             {
@@ -1174,9 +1180,43 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
             return expressionSets?.Any(set => set?.Expressions?.Any(expr => expr != null && Core.SmartList.IsParentAwareFavoriteExpression(expr)) == true) == true;
         }
 
-        private static bool UsesParentFavorite(SmartPlaylistDto playlist)
+        /// <summary>
+        /// Checks whether any rule in the given sets reads Tags, Studios or Genres from the item's parents.
+        /// </summary>
+        internal static bool UsesParentValues(IEnumerable<ExpressionSet>? expressionSets)
         {
-            return UsesParentFavorite(playlist.ExpressionSets) || UsesParentFavorite(playlist.Bumpers?.ExpressionSets);
+            return expressionSets?.Any(set => set?.Expressions?.Any(expr => expr != null && Core.SmartList.IsParentAwareListExpression(expr)) == true) == true;
+        }
+
+        /// <summary>
+        /// The parent routes a list with these rule sets is registered under: one for parent favorites,
+        /// one for parent Tags, Studios and Genres.
+        /// </summary>
+        internal static IEnumerable<string> ParentRoutesOf(params IEnumerable<ExpressionSet>?[] ruleSets)
+        {
+            if (ruleSets.Any(UsesParentFavorite))
+            {
+                yield return ParentFavoriteRoute;
+            }
+
+            if (ruleSets.Any(UsesParentValues))
+            {
+                yield return ParentValuesRoute;
+            }
+        }
+
+        private static IEnumerable<string> ParentRoutesOf(SmartPlaylistDto playlist)
+        {
+            return ParentRoutesOf(playlist.ExpressionSets, playlist.Bumpers?.ExpressionSets);
+        }
+
+        /// <summary>
+        /// Whether items inherit from this one: a container, or an artist. An artist counts as the parent
+        /// of its albums and tracks even when it is nobody's folder, and then it is not a folder to the server.
+        /// </summary>
+        internal static bool IsParentContainer(BaseItem item)
+        {
+            return item.IsFolder || item is MusicArtist;
         }
 
         /// <summary>
@@ -1186,7 +1226,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
         /// </summary>
         internal static bool IsParentFavoriteTrigger(BaseItem item, bool favoriteMayHaveChanged)
         {
-            return favoriteMayHaveChanged && item.IsFolder;
+            return favoriteMayHaveChanged && IsParentContainer(item);
         }
 
         /// <summary>

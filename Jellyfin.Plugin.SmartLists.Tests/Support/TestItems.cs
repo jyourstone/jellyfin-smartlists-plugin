@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using Jellyfin.Data.Enums;
 using Jellyfin.Database.Implementations.Entities;
 using Jellyfin.Plugin.SmartLists.Services.Shared;
 using MediaBrowser.Controller.Entities;
@@ -77,6 +78,13 @@ public class TestLibraryManager : DispatchProxy
     internal static readonly ConcurrentDictionary<Guid, List<BaseItem>> ItemListByParentId = new();
 
     /// <summary>
+    /// Answers the all-artists query of the ancestor walk (<c>GetItemList</c> with
+    /// <c>IncludeItemTypes = [MusicArtist]</c>): every artist a test registered, by id. Process-wide
+    /// like <see cref="Items"/>, so tests give their artists names nobody else uses.
+    /// </summary>
+    internal static readonly ConcurrentDictionary<Guid, BaseItem> Artists = new();
+
+    /// <summary>
     /// A video's alternate versions, keyed by the primary's id: local ones as ids (resolved through
     /// <see cref="Items"/>, like the server does) and linked ones as items. Together they answer
     /// <c>GetItemIdsWithAlternateVersions</c>, <c>GetLocalAlternateVersionIds</c> and
@@ -105,6 +113,11 @@ public class TestLibraryManager : DispatchProxy
         if (targetMethod?.Name == "GetVirtualFolders" && args is null or { Length: 0 })
         {
             return VirtualFolders.ToList();
+        }
+
+        if (targetMethod?.Name == "GetItemList" && args is { Length: 1 } && args[0] is InternalItemsQuery { IncludeItemTypes: [BaseItemKind.MusicArtist] })
+        {
+            return Artists.Values.ToList();
         }
 
         if (targetMethod?.Name == "GetItemList" && args is { Length: 1 } && args[0] is InternalItemsQuery query && query.ParentId != Guid.Empty)

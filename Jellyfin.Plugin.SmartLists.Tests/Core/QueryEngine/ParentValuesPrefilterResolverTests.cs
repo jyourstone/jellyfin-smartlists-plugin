@@ -1,4 +1,9 @@
+using System.Reflection;
+using Jellyfin.Data.Enums;
+using Jellyfin.Plugin.SmartLists.Core.QueryEngine;
 using Jellyfin.Plugin.SmartLists.Core.QueryEngine.Prefilters;
+using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Library;
 
 namespace Jellyfin.Plugin.SmartLists.Tests.Core.QueryEngine;
 
@@ -24,11 +29,79 @@ namespace Jellyfin.Plugin.SmartLists.Tests.Core.QueryEngine;
 ///   implies StudioIds-join reachability on both). A matching name without one means the
 ///   per-item path could match items no StudioIds query can reach - fall back.
 ///
-/// The two-query ancestor expansion and the CollectionFolder guard need a live Jellyfin
-/// and are exercised there, not here.
+/// What the candidate queries return needs a live Jellyfin and is exercised there. Which
+/// queries are asked, and how their results are combined, is covered here with a library
+/// that answers by query shape.
 /// </summary>
 public class ParentValuesPrefilterResolverTests
 {
+    // ---- the album artist step of the expansion ----
+
+    /// <summary>An ILibraryManager that records the candidate queries and answers them by their shape.</summary>
+    public class RecordingLibrary : DispatchProxy
+    {
+        public List<InternalItemsQuery> Queries { get; } = [];
+
+        public Func<InternalItemsQuery, List<Guid>> Ids { get; set; } = _ => [];
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            var query = (InternalItemsQuery)args![0]!;
+            Queries.Add(query);
+            return targetMethod!.Name switch
+            {
+                "GetItemIds" => Ids(query),
+                "GetItemList" => new List<BaseItem>(),  // no value-carrying container: an artist that is nobody's folder is not one
+                _ => throw new NotSupportedException(targetMethod.Name),
+            };
+        }
+    }
+
+    private static HashSet<Guid>? ResolveTagsEqual(ILibraryManager library)
+        => new ParentValuesPrefilterResolver().Resolve(
+            new Expression("Tags", "Equal", "keep") { IncludeParentTags = true },
+            new PrefilterContext(library, null!, null, null));
+
+    // Issue #586: the walk counts an item's album artists as its parents, and an artist that is
+    // nobody's folder never comes back from the container query. Without the artist step the
+    // candidate set is just the artist, and its tracks are dropped before any rule is checked.
+    [Fact]
+    public void Resolve_TagOnAnArtist_AddsTheItemsThatHaveItAsAlbumArtist()
+    {
+        Guid artist = Guid.NewGuid(), twin = Guid.NewGuid(), album = Guid.NewGuid(), track = Guid.NewGuid();
+        var library = DispatchProxy.Create<ILibraryManager, RecordingLibrary>();
+        var recorder = (RecordingLibrary)(object)library;
+        recorder.Ids = query =>
+            query.AlbumArtistIds.Length > 0 ? [album, track]
+            : query.IncludeItemTypes is [BaseItemKind.MusicArtist] ? [artist, twin]
+            : [artist, twin];
+
+        var candidates = ResolveTagsEqual(library);
+
+        Assert.Equal(new HashSet<Guid> { artist, twin, album, track }, candidates);
+
+        // The artists are asked for with the rule's value, and the items by every artist carrying it:
+        // the server matches those by cleaned name, as the walk does
+        var artistQuery = Assert.Single(recorder.Queries, q => q.IncludeItemTypes is [BaseItemKind.MusicArtist]);
+        Assert.Equal(["keep"], artistQuery.Tags);
+        Assert.False(artistQuery.GroupByPresentationUniqueKey);
+        var itemsQuery = Assert.Single(recorder.Queries, q => q.AlbumArtistIds.Length > 0);
+        Assert.Equal([artist, twin], itemsQuery.AlbumArtistIds);
+        Assert.False(itemsQuery.GroupByPresentationUniqueKey);
+    }
+
+    [Fact]
+    public void Resolve_NoArtistCarriesTheValue_AsksForNoItemsByAlbumArtist()
+    {
+        var movie = Guid.NewGuid();
+        var library = DispatchProxy.Create<ILibraryManager, RecordingLibrary>();
+        var recorder = (RecordingLibrary)(object)library;
+        recorder.Ids = query => query.IncludeItemTypes is [BaseItemKind.MusicArtist] ? [] : [movie];
+
+        Assert.Equal(new HashSet<Guid> { movie }, ResolveTagsEqual(library));
+        Assert.DoesNotContain(recorder.Queries, q => q.AlbumArtistIds.Length > 0);
+    }
+
     // ---- PrefilterValueCleaner ----
 
     [Theory]

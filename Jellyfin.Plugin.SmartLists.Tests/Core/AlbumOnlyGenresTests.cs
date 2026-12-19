@@ -72,7 +72,7 @@ public class AlbumOnlyGenresTests
         var library = BuildLibrary();
 
         static AncestorValues Resolve(BaseItem item) => AncestorValueResolver.Resolve(
-            item, BaseItem.LibraryManager, new ConcurrentDictionary<Guid, AncestorValues>(), null);
+            item, BaseItem.LibraryManager, new ConcurrentDictionary<Guid, AncestorValues>(), new(), null);
 
         var values = Resolve(library.OnPopAlbum);
 

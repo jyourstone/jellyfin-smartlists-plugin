@@ -213,6 +213,14 @@ namespace Jellyfin.Plugin.SmartLists.Services.Playlists
                     }
                 }
 
+                // Without the artists every match that comes from an album artist is missing
+                if (refreshCache.AlbumArtists.LoadFailed)
+                {
+                    var failedMessage = $"Could not read the library's artists; playlist '{dto.Name}' was left unchanged";
+                    logger.LogWarning("{Message}", failedMessage);
+                    return (false, failedMessage, string.Empty);
+                }
+
                 var newLinkedChildren = finalItemIds
                     .Select(itemId => LinkedChildFactory.Create(itemId, mediaLookup[itemId]))
                     .ToArray();

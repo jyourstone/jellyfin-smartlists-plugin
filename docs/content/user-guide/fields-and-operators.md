@@ -187,10 +187,10 @@ Favorites are per user, so the parents are checked for the same user as the rule
     **not equals** works the other way round: **not equals No** behaves like **= Yes**, and **not equals Yes** like **= No**.
 
 !!! note "Auto-refresh"
-    With auto-refresh set to **On All Changes**, favoriting or unfavoriting an album, series, season, or folder refreshes the lists that use this option.
+    With auto-refresh set to **On All Changes**, favoriting or unfavoriting an album, artist, series, season, or folder refreshes the lists that use this option.
 
 !!! note "Favorite artists"
-    Favoriting an artist on Jellyfin's **Artists** page only counts when that artist is also the folder its albums are stored in (for example `Music/Artist/Album/`). If it isn't, favorite the albums instead.
+    Favoriting an artist on Jellyfin's **Artists** page counts for the albums and tracks that have it as their album artist, however your music folders are laid out.
 
 ### Library
 
@@ -280,7 +280,7 @@ Each of these fields has three options:
 
 **Genres** has a fourth option for music:
 
-- **Yes - Only check album genres (music)** - Checks only the genres of the track's album. The track's own genres, the artist folder and the library are all left out, so a pop album by an artist tagged *Electronic* does not match an *Electronic* rule. Items that are not inside an album have no album genres, and that includes albums themselves - for a list of albums, use the item option instead.
+- **Yes - Only check album genres (music)** - Checks only the genres of the track's album. The track's own genres, the album artist and the library are all left out, so a pop album by an artist tagged *Electronic* does not match an *Electronic* rule. Items that are not inside an album have no album genres, and that includes albums themselves - for a list of albums, use the item option instead.
 
 **What counts as a parent?** Everything above the item, all the way up to and including the Jellyfin library it lives in:
 
@@ -288,11 +288,17 @@ Each of these fields has three options:
 |-------|-----------|
 | **Episode** | Season → series → the folders they sit in → library |
 | **Season** | Series → the folders it sits in → library |
-| **Track** | Album → artist folder → the folders they sit in → library |
-| **Movie, series, album, video, photo, book** | The folders it sits in → library |
+| **Track** | Album → the folders it sits in → library, and the track's album artist |
+| **Album** | The folders it sits in → library, and its album artist |
+| **Movie, series, video, photo, book** | The folders it sits in → library |
 | **Extras** (trailers, behind the scenes, ...) | The movie or series they belong to → everything above that |
 
 So a tag set on a single **season** now applies to that season's episodes, and a tag set on the **library itself** applies to everything inside it.
+
+For music, the **album artist** counts as a parent however the folders are laid out: with `Artist/Album` folders, and with albums kept side by side in one folder (`Artist - Album`). A tag, genre or studio set on an artist applies to the albums and tracks that have that artist as their album artist. The artist is matched by name.
+
+!!! note "Auto-refresh"
+    With auto-refresh set to **On All Changes**, editing the tags, studios or genres of an album, artist, series, season, or folder refreshes the lists that use this option.
 
 !!! note "Collections and playlists are not parents"
     Being a member of a Jellyfin **collection** or **playlist** does not count — those are links, not folders, so their tags, studios, and genres never flow down to the items inside them. Use the [Collection Name](#collection-name) or [Playlist Name](#playlist-name) fields to filter on membership instead.

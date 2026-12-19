@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
+using Jellyfin.Data.Enums;
 using Jellyfin.Extensions;
 using Jellyfin.Plugin.SmartLists.Utilities;
 using MediaBrowser.Controller.Entities;
@@ -78,15 +79,25 @@ namespace Jellyfin.Plugin.SmartLists.Core.QueryEngine
                 return this;
             }
 
-            return new AncestorValues(
-                hasTags ? Combine(Tags, nodeTags) : Tags,
-                hasStudios ? Combine(Studios, nodeStudios) : Studios,
-                hasGenres ? Combine(Genres, nodeGenres) : Genres,
-                hasGenres && node is MusicAlbum ? Combine(AlbumGenres, nodeGenres) : AlbumGenres);
+            var tags = hasTags ? Combine(Tags, nodeTags) : Tags;
+            var studios = hasStudios ? Combine(Studios, nodeStudios) : Studios;
+            var genres = hasGenres ? Combine(Genres, nodeGenres) : Genres;
+            var albumGenres = hasGenres && node is MusicAlbum ? Combine(AlbumGenres, nodeGenres) : AlbumGenres;
+
+            // Also nothing new when every value is already here: an artist that is both a folder above
+            // the item and its album artist is met twice, once per track, and must not allocate each time
+            return ReferenceEquals(tags, Tags) && ReferenceEquals(studios, Studios) && ReferenceEquals(genres, Genres) && ReferenceEquals(albumGenres, AlbumGenres)
+                ? this
+                : new AncestorValues(tags, studios, genres, albumGenres);
         }
 
         private static IReadOnlyList<string> Combine(IReadOnlyList<string> existing, string[] additions)
         {
+            if (additions.All(value => value is null || existing.Contains(value)))
+            {
+                return existing;
+            }
+
             var combined = new List<string>(existing.Count + additions.Length);
 
             // Ordinal, deliberately NOT OrdinalIgnoreCase (which is what core's GetInheritedTags uses).
@@ -112,6 +123,53 @@ namespace Jellyfin.Plugin.SmartLists.Core.QueryEngine
             }
 
             return combined;
+        }
+    }
+
+    /// <summary>
+    /// The library's artist items by name, loaded with one query on first use and kept for one list
+    /// refresh. Names are compared the way the server compares them (its clean value: no accents,
+    /// case or punctuation), so "Sigur Ros" finds "Sigur Rós". Several artist items can share a name
+    /// (a folder in each of two libraries, or a folder and an artist that is nobody's folder); they
+    /// are one artist to the server and to this index.
+    /// </summary>
+    public sealed class AlbumArtistIndex
+    {
+        private ILookup<string, BaseItem>? _byName;
+
+        /// <summary>
+        /// Gets a value indicating whether the artists could not be read. Every match that comes from an
+        /// album artist is then missing, so the refresh must leave its list as it is.
+        /// </summary>
+        public bool LoadFailed { get; private set; }
+
+        internal IEnumerable<BaseItem> Find(string name, ILibraryManager libraryManager, ILogger? logger)
+            => (_byName ??= Load(libraryManager, logger))[name.GetCleanValue()];
+
+        /// <summary>Drops the loaded artists, so the next lookup reads them again.</summary>
+        public void Clear()
+        {
+            _byName = null;
+            LoadFailed = false;
+        }
+
+        // A query, not ILibraryManager.GetArtist: that one CREATES the artist, folder and all, for a
+        // name it does not know. All artists at once, because a list that walks a whole music
+        // library would otherwise ask for each of them
+        private ILookup<string, BaseItem> Load(ILibraryManager libraryManager, ILogger? logger)
+        {
+            IReadOnlyList<BaseItem> artists = [];
+            try
+            {
+                artists = libraryManager.GetItemList(new InternalItemsQuery { IncludeItemTypes = [BaseItemKind.MusicArtist], GroupByPresentationUniqueKey = false });
+            }
+            catch (Exception ex)
+            {
+                logger?.LogWarning(ex, "SmartLists failed to load the artists for album artist lookups");
+                LoadFailed = true;
+            }
+
+            return artists.Where(artist => !string.IsNullOrWhiteSpace(artist.Name)).ToLookup(artist => artist.Name.GetCleanValue(), StringComparer.Ordinal);
         }
     }
 
@@ -150,14 +208,16 @@ namespace Jellyfin.Plugin.SmartLists.Core.QueryEngine
         /// <param name="item">The item whose ancestors are walked.</param>
         /// <param name="libraryManager">Library manager used for the library (CollectionFolder) union.</param>
         /// <param name="memo">Per-refresh memo keyed by ANCESTOR NODE id.</param>
+        /// <param name="albumArtists">Per-refresh artist items by name.</param>
         /// <param name="logger">Optional logger.</param>
         /// <returns>The inherited values; never null.</returns>
         internal static AncestorValues Resolve(
             BaseItem item,
             ILibraryManager libraryManager,
             ConcurrentDictionary<Guid, AncestorValues> memo,
+            AlbumArtistIndex albumArtists,
             ILogger? logger)
-            => Walk(item, libraryManager, memo, AncestorValues.Empty, static (acc, node) => acc.Union(node), logger);
+            => Walk(item, libraryManager, memo, albumArtists, AncestorValues.Empty, static (acc, node) => acc.Union(node), logger);
 
         /// <summary>
         /// Every ancestor NODE of <paramref name="item"/> — the same walk as <see cref="Resolve"/>
@@ -169,14 +229,16 @@ namespace Jellyfin.Plugin.SmartLists.Core.QueryEngine
         /// <param name="item">The item whose ancestors are walked.</param>
         /// <param name="libraryManager">Library manager used for the library (CollectionFolder) union.</param>
         /// <param name="memo">Per-refresh memo keyed by ANCESTOR NODE id.</param>
+        /// <param name="albumArtists">Per-refresh artist items by name.</param>
         /// <param name="logger">Optional logger.</param>
         /// <returns>The ancestor nodes; never null.</returns>
         internal static IReadOnlyList<BaseItem> ResolveAncestors(
             BaseItem item,
             ILibraryManager libraryManager,
             ConcurrentDictionary<Guid, IReadOnlyList<BaseItem>> memo,
+            AlbumArtistIndex albumArtists,
             ILogger? logger)
-            => Walk<IReadOnlyList<BaseItem>>(item, libraryManager, memo, Array.Empty<BaseItem>(), AppendAncestor, logger);
+            => Walk<IReadOnlyList<BaseItem>>(item, libraryManager, memo, albumArtists, Array.Empty<BaseItem>(), AppendAncestor, logger);
 
         /// <summary>
         /// Returns a NEW list holding <paramref name="acc"/> plus <paramref name="node"/>, or
@@ -186,7 +248,45 @@ namespace Jellyfin.Plugin.SmartLists.Core.QueryEngine
         private static IReadOnlyList<BaseItem> AppendAncestor(IReadOnlyList<BaseItem> acc, BaseItem node)
             => node is null || acc.Any(a => a.Id == node.Id) ? acc : [.. acc, node];
 
+        /// <summary>
+        /// The parent chain of <paramref name="item"/> plus, for a track or an album, its album
+        /// artists. Those count as its parents in any folder layout: with "Artist/Album" folders the
+        /// artist already is above the item and the union adds nothing, with albums kept side by side
+        /// in one folder the artist is nobody's parent and is found by name. This step is per item and
+        /// not memoized: the memo is keyed by parent, and items sharing a folder do not share artists.
+        /// </summary>
         private static TAcc Walk<TAcc>(
+            BaseItem item,
+            ILibraryManager libraryManager,
+            ConcurrentDictionary<Guid, TAcc> memo,
+            AlbumArtistIndex albumArtists,
+            TAcc empty,
+            Func<TAcc, BaseItem, TAcc> union,
+            ILogger? logger)
+            where TAcc : class
+        {
+            var acc = WalkParents(item, libraryManager, memo, empty, union, logger);
+
+            if (item is IHasAlbumArtist { AlbumArtists: { } names })
+            {
+                foreach (var name in names)
+                {
+                    if (string.IsNullOrWhiteSpace(name))
+                    {
+                        continue;
+                    }
+
+                    foreach (var artist in albumArtists.Find(name, libraryManager, logger))
+                    {
+                        acc = union(acc, artist);
+                    }
+                }
+            }
+
+            return acc;
+        }
+
+        private static TAcc WalkParents<TAcc>(
             BaseItem item,
             ILibraryManager libraryManager,
             ConcurrentDictionary<Guid, TAcc> memo,

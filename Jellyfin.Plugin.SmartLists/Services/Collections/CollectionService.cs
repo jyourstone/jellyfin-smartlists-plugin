@@ -180,6 +180,14 @@ namespace Jellyfin.Plugin.SmartLists.Services.Collections
                 _logger.LogDebug("Collection {CollectionName} filtered to {FilteredCount} items from {TotalCount} total items",
                     dto.Name, newItems.Length, allMedia.Length);
 
+                // Without the artists every match that comes from an album artist is missing
+                if (refreshCache.AlbumArtists.LoadFailed)
+                {
+                    var failedMessage = $"Could not read the library's artists; collection '{dto.Name}' was left unchanged";
+                    _logger.LogWarning("{Message}", failedMessage);
+                    return (false, failedMessage, string.Empty);
+                }
+
                 // Create a lookup dictionary for O(1) access while preserving order from newItems
                 // Container candidates (Collection/Playlist media types) are part of allMedia
                 var groupedMedia = allMedia.GroupBy(m => m.Id).ToList();
