@@ -297,6 +297,9 @@ So a tag set on a single **season** now applies to that season's episodes, and a
 
 For music, the **album artist** counts as a parent however the folders are laid out: with `Artist/Album` folders, and with albums kept side by side in one folder (`Artist - Album`). A tag, genre or studio set on an artist applies to the albums and tracks that have that artist as their album artist. The artist is matched by name.
 
+!!! note "Auto-refresh"
+    With auto-refresh set to **On All Changes**, editing the tags, studios or genres of an album, artist, series, season, or folder refreshes the lists that use this option.
+
 !!! note "Collections and playlists are not parents"
     Being a member of a Jellyfin **collection** or **playlist** does not count — those are links, not folders, so their tags, studios, and genres never flow down to the items inside them. Use the [Collection Name](#collection-name) or [Playlist Name](#playlist-name) fields to filter on membership instead.
 

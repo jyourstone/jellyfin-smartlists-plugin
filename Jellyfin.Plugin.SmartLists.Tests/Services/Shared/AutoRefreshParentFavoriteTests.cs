@@ -46,6 +46,33 @@ public class AutoRefreshParentFavoriteTests
         Assert.True(AutoRefreshService.UsesParentFavorite(sets));
     }
 
+    // The same goes for metadata: a tag, genre or studio edit on a container fires ItemUpdated for the
+    // container only, so lists reading those from parents have a route of their own. A list is
+    // registered under each route its rules (bumper rules included) need.
+    [Fact]
+    public void ParentRoutesOf_NamesTheRoutesTheRulesNeed()
+    {
+        var favorite = Sets(new Expression("IsFavorite", "Equal", "true") { IncludeParentFavorite = true });
+        var tags = Sets(new Expression("Tags", "Equal", "Anime") { IncludeParentTags = true });
+        var albumGenres = Sets(new Expression("Genres", "Equal", "Pop") { OnlyAlbumGenres = true });
+        var plain = Sets(new Expression("Tags", "Equal", "Anime"), new Expression("IsFavorite", "Equal", "true"));
+
+        Assert.Equal([AutoRefreshService.ParentFavoriteRoute], AutoRefreshService.ParentRoutesOf(favorite));
+        Assert.Equal([AutoRefreshService.ParentValuesRoute], AutoRefreshService.ParentRoutesOf(tags));
+        Assert.Equal([AutoRefreshService.ParentValuesRoute], AutoRefreshService.ParentRoutesOf(albumGenres));
+        Assert.Equal([AutoRefreshService.ParentFavoriteRoute, AutoRefreshService.ParentValuesRoute], AutoRefreshService.ParentRoutesOf(plain, favorite, tags));
+        Assert.Empty(AutoRefreshService.ParentRoutesOf(plain, null));
+    }
+
+    [Fact]
+    public void IsParentContainer_FoldersAndArtistsButNotLeafItems()
+    {
+        Assert.True(AutoRefreshService.IsParentContainer(TestItems.Album("Kind of Blue")));
+        Assert.True(AutoRefreshService.IsParentContainer(TestItems.SeasonOf("Season 1")));
+        Assert.True(AutoRefreshService.IsParentContainer(new MediaBrowser.Controller.Entities.Audio.MusicArtist { Id = Guid.NewGuid(), Name = "Miles Davis" }));
+        Assert.False(AutoRefreshService.IsParentContainer(TestItems.Track("Kind of Blue", 1, 1)));
+    }
+
     [Fact]
     public void IsParentFavoriteTrigger_OnlyForFavoriteChangesOnFolders()
     {

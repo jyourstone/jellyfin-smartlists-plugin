@@ -22,6 +22,7 @@ itself (`v10.10.10.0-rc3`), which is the scheme used before the number moved int
 
 **Bug Fixes**
 
+- Editing the tags, studios or genres of an album, artist, series, season or folder did not refresh lists that read those from parents, even with auto-refresh set to **On All Changes**. It does now ([Parent metadata options](../user-guide/fields-and-operators.md#parent-metadata-options)).
 - An MDBList list that could not be fetched, for example at the rate limit, during a server error or after the list was removed, emptied the smart lists using it. They are now left unchanged and the refresh shows a warning with the URL ([External Lists](../user-guide/external-lists.md)).
 
 
