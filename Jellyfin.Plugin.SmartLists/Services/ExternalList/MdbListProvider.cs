@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Net.Http;
 using System.Text;
@@ -13,12 +14,14 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
 {
     /// <summary>
     /// Fetches list items from the MDBList API (api.mdblist.com).
-    /// Supports URLs like https://mdblist.com/lists/{username}/{listname}
-    /// and official lists like https://mdblist.com/lists/official/{movies|shows}/{listname}
+    /// Supports URLs like https://mdblist.com/lists/{username}/{listname},
+    /// official lists like https://mdblist.com/lists/official/{movies|shows}/{listname}
+    /// and franchise pages like https://mdblist.com/franchises/{name}
     /// </summary>
     public partial class MdbListProvider : IExternalListProvider
     {
         private const string ApiBaseUrl = "https://api.mdblist.com";
+        private const string SystemUsername = "system";
         private const int PageSize = 1000;
 
         private const string JustWatchChartSlug = "justwatch-streaming-charts";
@@ -46,20 +49,30 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
         }
 
         /// <inheritdoc />
-        public async Task<ExternalListResult> FetchListAsync(string url, CancellationToken cancellationToken, int maxItems = 0)
+        public Task<ExternalListResult> FetchListAsync(string url, CancellationToken cancellationToken, int maxItems = 0)
         {
-            var result = new ExternalListResult();
-
             var apiKey = Plugin.Instance?.Configuration?.MdbListApiKey ?? string.Empty;
             if (string.IsNullOrWhiteSpace(apiKey))
             {
                 throw new InvalidOperationException("MDBList API key is not configured. Set the API key in Settings > External Lists.");
             }
 
+            return FetchListAsync(url, apiKey, maxItems, cancellationToken);
+        }
+
+        /// <summary>
+        /// Fetches the list with the given API key. A request that fails is thrown, never returned as an
+        /// empty or shortened list: ExternalListService then leaves the smart lists unchanged and reports
+        /// the URL, where an empty result would empty them (or match the whole library for "not equals").
+        /// </summary>
+        internal async Task<ExternalListResult> FetchListAsync(string url, string apiKey, int maxItems, CancellationToken cancellationToken)
+        {
+            var result = new ExternalListResult();
+
             var (username, listname, mediaType) = ParseMdbListUrl(url);
             if (username == null || listname == null)
             {
-                _logger.LogWarning("Could not parse MDBList URL: {Url}. Expected format: https://mdblist.com/lists/{{username}}/{{listname}} or https://mdblist.com/lists/official/{{movies|shows}}/{{listname}}", url);
+                _logger.LogWarning("Could not parse MDBList URL: {Url}. Expected format: https://mdblist.com/lists/{{username}}/{{listname}}, https://mdblist.com/lists/official/{{movies|shows}}/{{listname}} or https://mdblist.com/franchises/{{name}}", url);
                 return result;
             }
 
@@ -71,9 +84,22 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
             }
 
             var mediaTypeFilter = mediaType == null ? string.Empty : "&mediatype=" + mediaType;
-            var firstPageUrl = $"{ApiBaseUrl}/lists/{Uri.EscapeDataString(username)}/{Uri.EscapeDataString(listname)}/items?apikey={Uri.EscapeDataString(apiKey)}&limit={PageSize}{mediaTypeFilter}";
+            var listPath = $"{Uri.EscapeDataString(username)}/{Uri.EscapeDataString(listname)}";
 
             var httpClient = _httpClientFactory.CreateClient("MdbList");
+
+            // Franchise pages are lists of MDBList's own "system" user. The API answers their by-name
+            // items request with empty arrays, so they are fetched by list id instead
+            if (string.Equals(username, SystemUsername, StringComparison.OrdinalIgnoreCase))
+            {
+                using var listResponse = await httpClient.GetAsync($"{ApiBaseUrl}/lists/{listPath}?apikey={Uri.EscapeDataString(apiKey)}", cancellationToken).ConfigureAwait(false);
+                listResponse.EnsureSuccessStatusCode();
+                var listId = ParseListId(await listResponse.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false))
+                    ?? throw new HttpRequestException("MDBList returned no list for this URL");
+                listPath = listId.ToString(CultureInfo.InvariantCulture);
+            }
+
+            var firstPageUrl = $"{ApiBaseUrl}/lists/{listPath}/items?apikey={Uri.EscapeDataString(apiKey)}&limit={PageSize}{mediaTypeFilter}";
             string? cursor = null;
             int position = 0;
 
@@ -86,12 +112,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                     var apiUrl = cursor == null ? firstPageUrl : firstPageUrl + "&cursor=" + Uri.EscapeDataString(cursor);
 
                     using var response = await httpClient.GetAsync(apiUrl, cancellationToken).ConfigureAwait(false);
-
-                    if (!response.IsSuccessStatusCode)
-                    {
-                        _logger.LogWarning("MDBList API returned {StatusCode} for list {Username}/{ListName}", response.StatusCode, username, listname);
-                        break;
-                    }
+                    response.EnsureSuccessStatusCode();
 
                     var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 
@@ -120,8 +141,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                         }
                         catch (JsonException ex2)
                         {
-                            _logger.LogWarning(ex2, "Failed to parse MDBList API response for {Username}/{ListName}", username, listname);
-                            break;
+                            throw new HttpRequestException("MDBList returned a response that could not be read", ex2);
                         }
                     }
 
@@ -144,9 +164,10 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                 _logger.LogDebug("MDBList fetch cancelled for {Username}/{ListName}", username, listname);
                 throw;
             }
-            catch (HttpRequestException ex)
+            catch (HttpRequestException)
             {
-                _logger.LogWarning(ex, "HTTP error fetching MDBList {Username}/{ListName}", username, listname);
+                // Also on a later page: half a list returned as complete would drop the rest from the smart list
+                throw;
             }
             catch (Exception ex)
             {
@@ -173,25 +194,21 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
             var httpClient = _httpClientFactory.CreateClient("MdbList");
             int position = 0;
 
+            using var response = await httpClient.GetAsync(apiUrl, cancellationToken).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+
+            var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                using var response = await httpClient.GetAsync(apiUrl, cancellationToken).ConfigureAwait(false);
-                if (!response.IsSuccessStatusCode)
-                {
-                    _logger.LogWarning("MDBList API returned {StatusCode} for JustWatch {MediaType} chart", response.StatusCode, mediaType);
-                    return result;
-                }
-
-                var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
                 var chart = JsonSerializer.Deserialize<MdbListJustWatchChartResponse>(json);
                 foreach (var item in chart?.Results ?? [])
                 {
                     AddItemIds(item, result, ref position, GetItemKind(item.MediaType ?? mediaType));
                 }
             }
-            catch (Exception ex) when (ex is HttpRequestException or JsonException)
+            catch (JsonException ex)
             {
-                _logger.LogWarning(ex, "Error fetching MDBList JustWatch {MediaType} chart", mediaType);
+                throw new HttpRequestException("MDBList returned a response that could not be read", ex);
             }
 
             result.TotalItems = position;
@@ -296,11 +313,28 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
         }
 
         /// <summary>
+        /// Reads the list id from a list details response, an array holding the one list.
+        /// </summary>
+        internal static long? ParseListId(string json)
+        {
+            try
+            {
+                return JsonSerializer.Deserialize<MdbListDetails[]>(json)?.FirstOrDefault()?.Id;
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
         /// Parses a MDBList URL into username, list name and optional media type filter.
         /// Supports: https://mdblist.com/lists/{username}/{listname}
         ///           https://mdblist.com/lists/official/{movies|shows}/{listname}
+        ///           https://mdblist.com/franchises/{name}
         /// Official lists live under the reserved "official" username and combine movies and shows;
-        /// the web URL's media segment maps to the API's mediatype query filter.
+        /// the web URL's media segment maps to the API's mediatype query filter. A franchise page is
+        /// the list of that name under the "system" username.
         /// </summary>
         internal static (string? Username, string? ListName, string? MediaType) ParseMdbListUrl(string url)
         {
@@ -317,6 +351,12 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                 return (match.Groups[1].Value, match.Groups[2].Value, null);
             }
 
+            var franchise = MdbListFranchiseUrlPattern().Match(url);
+            if (franchise.Success)
+            {
+                return (SystemUsername, franchise.Groups[1].Value, null);
+            }
+
             return (null, null, null);
         }
 
@@ -325,5 +365,8 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
 
         [GeneratedRegex(@"mdblist\.com/lists/([^/]+)/([^/?#]+)", RegexOptions.IgnoreCase)]
         private static partial Regex MdbListUrlPattern();
+
+        [GeneratedRegex(@"mdblist\.com/franchises/([^/?#]+)", RegexOptions.IgnoreCase)]
+        private static partial Regex MdbListFranchiseUrlPattern();
     }
 }

@@ -23,6 +23,15 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
     }
 
     /// <summary>
+    /// The part of a list details response that is read: the id a "system" list is fetched by.
+    /// </summary>
+    public class MdbListDetails
+    {
+        [JsonPropertyName("id")]
+        public long? Id { get; set; }
+    }
+
+    /// <summary>
     /// Paging state of a list items response. Pages are followed with next_cursor, which is absent on the last page.
     /// </summary>
     public class MdbListPagination
