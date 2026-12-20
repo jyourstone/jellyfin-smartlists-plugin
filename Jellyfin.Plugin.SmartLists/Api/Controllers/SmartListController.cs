@@ -1377,7 +1377,7 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                     }
                     
                     // Normal playlist update
-                    return await UpdatePlaylistInternal(id, guidId, list as SmartPlaylistDto ?? JsonSerializer.Deserialize<SmartPlaylistDto>(JsonSerializer.Serialize(list))!, skipRefresh);
+                    return await UpdatePlaylistInternal(id, guidId, list as SmartPlaylistDto ?? JsonSerializer.Deserialize<SmartPlaylistDto>(JsonSerializer.Serialize(list))!, skipRefresh, waitedForQueue: processingLock != null);
                 }
 
                 var collectionStore = GetCollectionStore();
@@ -1491,7 +1491,7 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                     }
                     
                     // Normal collection update
-                    return await UpdateCollectionInternal(id, guidId, list as SmartCollectionDto ?? JsonSerializer.Deserialize<SmartCollectionDto>(JsonSerializer.Serialize(list))!, skipRefresh);
+                    return await UpdateCollectionInternal(id, guidId, list as SmartCollectionDto ?? JsonSerializer.Deserialize<SmartCollectionDto>(JsonSerializer.Serialize(list))!, skipRefresh, waitedForQueue: processingLock != null);
                 }
 
                 return NotFound("Smart list not found");
@@ -1505,7 +1505,7 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
         }
 
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA3012:Review code for regex injection vulnerabilities", Justification = "Regex patterns are validated with IsValidRegexPattern method including length limits and timeout")]
-        private async Task<ActionResult<SmartListDto>> UpdatePlaylistInternal(string id, Guid guidId, SmartPlaylistDto playlist, bool skipRefresh = false)
+        private async Task<ActionResult<SmartListDto>> UpdatePlaylistInternal(string id, Guid guidId, SmartPlaylistDto playlist, bool skipRefresh = false, bool waitedForQueue = false)
         {
             var stopwatch = Stopwatch.StartNew();
             try
@@ -1781,7 +1781,11 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                     playlist.CustomImages = new Dictionary<string, string>(existingPlaylist.CustomImages);
                 }
 
-                var updatedPlaylist = await playlistStore.SaveAsync(playlist);
+                // An edit that did not wait for the queue can land just after a refresh of this list finished:
+                // take the statistics and Jellyfin IDs that refresh recorded, not the ones loaded above
+                var updatedPlaylist = waitedForQueue
+                    ? await playlistStore.SaveAsync(playlist)
+                    : await playlistStore.SaveAsync(playlist, stored => RefreshWriteBack.CopyTo(stored, playlist));
 
                 // Update the auto-refresh cache with the updated playlist
                 AutoRefreshService.Instance?.UpdatePlaylistInCache(updatedPlaylist);
@@ -1845,7 +1849,7 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
         }
 
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA3012:Review code for regex injection vulnerabilities", Justification = "Regex patterns are validated with IsValidRegexPattern method including length limits and timeout")]
-        private async Task<ActionResult<SmartListDto>> UpdateCollectionInternal(string id, Guid guidId, SmartCollectionDto collection, bool skipRefresh = false)
+        private async Task<ActionResult<SmartListDto>> UpdateCollectionInternal(string id, Guid guidId, SmartCollectionDto collection, bool skipRefresh = false, bool waitedForQueue = false)
         {
             var stopwatch = Stopwatch.StartNew();
             try
@@ -2037,7 +2041,11 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                     collection.CustomImages = new Dictionary<string, string>(existingCollection.CustomImages);
                 }
 
-                var updatedCollection = await collectionStore.SaveAsync(collection);
+                // An edit that did not wait for the queue can land just after a refresh of this list finished:
+                // take the statistics and Jellyfin IDs that refresh recorded, not the ones loaded above
+                var updatedCollection = waitedForQueue
+                    ? await collectionStore.SaveAsync(collection)
+                    : await collectionStore.SaveAsync(collection, stored => RefreshWriteBack.CopyTo(stored, collection));
 
                 // Update the auto-refresh cache with the updated collection
                 AutoRefreshService.Instance?.UpdateCollectionInCache(updatedCollection);

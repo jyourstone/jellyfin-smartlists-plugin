@@ -1112,8 +1112,16 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                         await _playlistService.DeleteAllJellyfinPlaylistsForUsersAsync(existingPlaylist);
                     }
 
-                    // Save updated playlist
-                    await playlistStore.SaveAsync(playlistDto);
+                    // Save updated playlist. An edit that did not wait for the queue can land just after a
+                    // refresh of this list finished: take the statistics and Jellyfin IDs that refresh recorded.
+                    if (processingLock != null)
+                    {
+                        await playlistStore.SaveAsync(playlistDto);
+                    }
+                    else
+                    {
+                        await playlistStore.SaveAsync(playlistDto, stored => RefreshWriteBack.CopyTo(stored, playlistDto));
+                    }
                     
                     // Update cache
                     Services.Shared.AutoRefreshService.Instance?.UpdatePlaylistInCache(playlistDto);
@@ -1229,8 +1237,16 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                         collectionDto.JellyfinCollectionId = existingCollection.JellyfinCollectionId;
                     }
 
-                    // Save updated collection
-                    await collectionStore.SaveAsync(collectionDto);
+                    // Save updated collection. An edit that did not wait for the queue can land just after a
+                    // refresh of this list finished: take the statistics and Jellyfin IDs that refresh recorded.
+                    if (processingLock != null)
+                    {
+                        await collectionStore.SaveAsync(collectionDto);
+                    }
+                    else
+                    {
+                        await collectionStore.SaveAsync(collectionDto, stored => RefreshWriteBack.CopyTo(stored, collectionDto));
+                    }
                     
                     // Update cache
                     Services.Shared.AutoRefreshService.Instance?.UpdateCollectionInCache(collectionDto);

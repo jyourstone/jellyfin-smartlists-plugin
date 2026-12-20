@@ -26,6 +26,13 @@ namespace Jellyfin.Plugin.SmartLists.Services.Abstractions
         Task<TDto> SaveAsync(TDto dto);
 
         /// <summary>
+        /// Saves <paramref name="dto"/> like <see cref="SaveAsync(TDto)"/>, after handing the stored copy of the
+        /// list, if there is one, to <paramref name="reconcileWithStored"/> in the same step, so the caller can
+        /// take over what was saved since it loaded the list.
+        /// </summary>
+        Task<TDto> SaveAsync(TDto dto, Action<TDto> reconcileWithStored);
+
+        /// <summary>
         /// Loads the stored list, applies <paramref name="update"/> to it and saves it, as one step that no
         /// other save can interleave with. Returns null, and writes nothing, when the list is not in the store.
         /// </summary>

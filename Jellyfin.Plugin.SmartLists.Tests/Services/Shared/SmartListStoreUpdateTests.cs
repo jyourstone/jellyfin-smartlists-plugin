@@ -64,6 +64,45 @@ public sealed class SmartListStoreUpdateTests : IDisposable
     }
 
     [Fact]
+    public async Task EditSavedJustAfterARefreshFinished_KeepsWhatTheRefreshRecorded()
+    {
+        var store = new PlaylistStore(_fileSystem);
+        var id = Guid.NewGuid();
+        await store.SaveAsync(NewPlaylist(id));
+
+        // The edit loads the list...
+        var edited = (await store.GetByIdAsync(id))!;
+        edited.RandomGroupSelection = null;
+
+        // ...a refresh of it finishes and records its results...
+        var refreshed = (await store.GetByIdAsync(id))!;
+        refreshed.ItemCount = 12;
+        refreshed.UserPlaylists![0].JellyfinPlaylistId = "created-by-refresh";
+        await store.UpdateAsync(id, latest => RefreshWriteBack.CopyTo(refreshed, latest));
+
+        // ...and the edit, which did not wait for the queue, is saved.
+        await store.SaveAsync(edited, stored => RefreshWriteBack.CopyTo(stored, edited));
+
+        var result = (await store.GetByIdAsync(id))!;
+        Assert.Null(result.RandomGroupSelection);
+        Assert.Equal(12, result.ItemCount);
+        Assert.Equal("created-by-refresh", result.UserPlaylists![0].JellyfinPlaylistId);
+    }
+
+    [Fact]
+    public async Task SaveWithReconcile_ListNotStoredYet_JustSaves()
+    {
+        var store = new PlaylistStore(_fileSystem);
+        var id = Guid.NewGuid();
+        var called = false;
+
+        await store.SaveAsync(NewPlaylist(id), _ => called = true);
+
+        Assert.False(called);
+        Assert.NotNull(await store.GetByIdAsync(id));
+    }
+
+    [Fact]
     public async Task LegacySingleUserList_FoundByScanning_KeepsTheRefreshedId()
     {
         // The direct lookup expects the dashed GUID as the name, so this file is only found by the scan,
