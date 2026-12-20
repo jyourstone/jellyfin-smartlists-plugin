@@ -2431,10 +2431,10 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                         {
                             latest.Enabled = false;
                             RefreshWriteBack.CopyJellyfinIds(playlist, latest);
-                        });
+                        }) ?? throw new InvalidOperationException($"Smart playlist {id} could not be saved as disabled; its config can no longer be read");
 
                         // Update the auto-refresh cache with the disabled playlist
-                        AutoRefreshService.Instance?.UpdatePlaylistInCache(disabledPlaylist ?? playlist);
+                        AutoRefreshService.Instance?.UpdatePlaylistInCache(disabledPlaylist);
 
                         logger.LogInformation("Disabled smart playlist: {PlaylistId} - {PlaylistName}", id, playlist.Name);
                         return Ok(new { message = $"Smart playlist '{playlist.Name}' has been disabled" });
@@ -2466,8 +2466,8 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                         {
                             latest.Enabled = false;
                             RefreshWriteBack.CopyJellyfinIds(collection, latest);
-                        });
-                        AutoRefreshService.Instance?.UpdateCollectionInCache(disabledCollection ?? collection);
+                        }) ?? throw new InvalidOperationException($"Smart collection {id} could not be saved as disabled; its config can no longer be read");
+                        AutoRefreshService.Instance?.UpdateCollectionInCache(disabledCollection);
 
                         logger.LogInformation("Disabled smart collection: {CollectionId} - {CollectionName}", id, collection.Name);
                         return Ok(new { message = $"Smart collection '{collection.Name}' has been disabled" });

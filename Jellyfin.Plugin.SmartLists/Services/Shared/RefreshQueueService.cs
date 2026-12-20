@@ -178,7 +178,11 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
         public async Task<IDisposable> AcquireProcessingLockAsync(CancellationToken cancellationToken = default)
         {
             await _processingLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-            return new ProcessingLockScope(_processingLock);
+
+            // Whoever takes the lock from outside the queue does so to delete Jellyfin playlists or collections.
+            // The caches of a drain in progress would keep showing those to the lists refreshed after it, so
+            // they are dropped when the lock is let go; the next operation builds them again.
+            return new ProcessingLockScope(_processingLock, ClearCache);
         }
 
         /// <summary>
@@ -226,17 +230,32 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
 
         private sealed class ProcessingLockScope : IDisposable
         {
+            private readonly Action _beforeRelease;
             private SemaphoreSlim? _semaphore;
 
-            public ProcessingLockScope(SemaphoreSlim semaphore)
+            public ProcessingLockScope(SemaphoreSlim semaphore, Action beforeRelease)
             {
                 _semaphore = semaphore;
+                _beforeRelease = beforeRelease;
             }
 
             public void Dispose()
             {
                 // Exchange so a double dispose cannot release the semaphore twice.
-                Interlocked.Exchange(ref _semaphore, null)?.Release();
+                var semaphore = Interlocked.Exchange(ref _semaphore, null);
+                if (semaphore == null)
+                {
+                    return;
+                }
+
+                try
+                {
+                    _beforeRelease();
+                }
+                finally
+                {
+                    semaphore.Release();
+                }
             }
         }
 
@@ -695,20 +714,28 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
             _logger.LogDebug("Using RefreshCache for user '{Username}' (shared across playlists/collections)", user.Username);
 
             // Process refresh
-            var (success, message, playlistId) = await playlistService.ProcessPlaylistRefreshWithCachedMediaAsync(
-                dto,
-                user,
-                playlistSpecificMedia,
-                refreshCache,
-                updatedDto => SaveRefreshStateAsync(playlistStore, updatedDto, RefreshWriteBack.CopyTo),
-                progressCallback,
-                cancellationToken);
-
-            // The refresh wrote (or deleted) this list's Jellyfin playlist, so cached media for
-            // Playlist-typed lists is now stale. Drop those entries so later container lists in
-            // the same drain re-query - matching the per-refresh query the legacy include-only
-            // path performed. No-op when no list uses the Playlist media type.
-            InvalidateContainerMediaCaches(Core.Constants.MediaTypes.Playlist);
+            bool success;
+            string message;
+            try
+            {
+                (success, message, _) = await playlistService.ProcessPlaylistRefreshWithCachedMediaAsync(
+                    dto,
+                    user,
+                    playlistSpecificMedia,
+                    refreshCache,
+                    updatedDto => SaveRefreshStateAsync(playlistStore, updatedDto, RefreshWriteBack.CopyTo),
+                    progressCallback,
+                    cancellationToken);
+            }
+            finally
+            {
+                // The refresh wrote (or deleted) this list's Jellyfin playlist, so cached media for
+                // Playlist-typed lists is now stale. Drop those entries so later container lists in
+                // the same drain re-query - matching the per-refresh query the legacy include-only
+                // path performed. No-op when no list uses the Playlist media type. Also when the
+                // refresh throws: it may have written the playlist before it failed.
+                InvalidateContainerMediaCaches(Core.Constants.MediaTypes.Playlist);
+            }
 
             if (!success)
             {
@@ -718,20 +745,34 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
 
         /// <summary>
         /// Persists what a refresh produced by merging it into the latest stored copy of the list
-        /// (see <see cref="RefreshWriteBack"/>, #593).
+        /// (see <see cref="RefreshWriteBack"/>, #593). Throws when the list is still there but its config
+        /// cannot be read, so the operation is not reported as a success while what it wrote is unrecorded.
         /// </summary>
         private async Task SaveRefreshStateAsync<TDto>(ISmartListStore<TDto> store, TDto refreshed, Action<TDto, TDto> copyRefreshState)
             where TDto : SmartListDto
         {
             var saved = Guid.TryParse(refreshed.Id, out var listId)
                 && await store.UpdateAsync(listId, latest => copyRefreshState(refreshed, latest)).ConfigureAwait(false) != null;
-            if (!saved)
+            if (saved)
             {
-                // Deleted or converted to the other list type while refreshing, or its config could not be
-                // read (already warned about when the refresh loaded it): not ours to rewrite.
-                _logger.LogDebug("No stored {ListType} config to merge into for list '{ListName}' ({ListId}); refresh state not saved",
-                    refreshed.Type, refreshed.Name, refreshed.Id);
+                return;
             }
+
+            // Deleted or converted to the other list type while refreshing: its config is not ours to rewrite
+            var fileSystem = new SmartListFileSystem(_applicationPaths);
+            var deleted = listId == Guid.Empty || fileSystem.GetSmartListFilePath(listId.ToString()) == null;
+            var converted = !deleted && (refreshed.Type == SmartListType.Playlist
+                ? await new CollectionStore(fileSystem).GetByIdAsync(listId).ConfigureAwait(false) != null
+                : await new PlaylistStore(fileSystem).GetByIdAsync(listId).ConfigureAwait(false) != null);
+            if (deleted || converted)
+            {
+                _logger.LogDebug("List '{ListName}' ({ListId}) was deleted or converted while it was refreshing; refresh state not saved",
+                    refreshed.Name, refreshed.Id);
+                return;
+            }
+
+            throw new InvalidOperationException(
+                $"The config file of '{refreshed.Name}' ({refreshed.Id}) cannot be read, so what this refresh wrote to Jellyfin could not be recorded. The file was left as it is.");
         }
 
         /// <summary>
@@ -797,20 +838,28 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
             _logger.LogDebug("Using RefreshCache for user '{Username}' (shared across playlists/collections)", ownerUser.Username);
 
             // Process refresh with cached media
-            var (success, message, collectionId) = await collectionService.ProcessPlaylistRefreshWithCachedMediaAsync(
-                dto,
-                ownerUser,
-                collectionSpecificMedia,
-                refreshCache,
-                updatedDto => SaveRefreshStateAsync(collectionStore, updatedDto, RefreshWriteBack.CopyTo),
-                progressCallback,
-                cancellationToken);
-
-            // The refresh wrote (or deleted) this list's Jellyfin collection, so cached media for
-            // Collection-typed lists is now stale. Drop those entries so later container lists in
-            // the same drain re-query - matching the per-refresh query the legacy include-only
-            // path performed. No-op when no list uses the Collection media type.
-            InvalidateContainerMediaCaches(Core.Constants.MediaTypes.Collection);
+            bool success;
+            string message;
+            try
+            {
+                (success, message, _) = await collectionService.ProcessPlaylistRefreshWithCachedMediaAsync(
+                    dto,
+                    ownerUser,
+                    collectionSpecificMedia,
+                    refreshCache,
+                    updatedDto => SaveRefreshStateAsync(collectionStore, updatedDto, RefreshWriteBack.CopyTo),
+                    progressCallback,
+                    cancellationToken);
+            }
+            finally
+            {
+                // The refresh wrote (or deleted) this list's Jellyfin collection, so cached media for
+                // Collection-typed lists is now stale. Drop those entries so later container lists in
+                // the same drain re-query - matching the per-refresh query the legacy include-only
+                // path performed. No-op when no list uses the Collection media type. Also when the
+                // refresh throws: it may have written the collection before it failed.
+                InvalidateContainerMediaCaches(Core.Constants.MediaTypes.Collection);
+            }
 
             if (!success)
             {

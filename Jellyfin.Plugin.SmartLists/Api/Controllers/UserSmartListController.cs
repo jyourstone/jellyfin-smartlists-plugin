@@ -917,13 +917,26 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                             await playlistService.DeleteAllJellyfinPlaylistsForUsersAsync(playlist);
 
                             // Edits do not wait for the lock above, so write just this change onto the
-                            // latest stored copy
+                            // latest stored copy. An admin edit saved meanwhile can have taken the list out of
+                            // this user's hands; then it is no longer theirs to turn off. The Jellyfin items
+                            // are gone by then, so their IDs are cleared either way; that edit queued its own
+                            // refresh, which runs once the lock is let go and writes them again.
+                            var stillTheirs = true;
                             var disabledPlaylist = await playlistStore.UpdateAsync(Guid.Parse(id), latest =>
                             {
-                                latest.Enabled = false;
                                 RefreshWriteBack.CopyJellyfinIds(playlist, latest);
-                            });
-                            Services.Shared.AutoRefreshService.Instance?.UpdatePlaylistInCache(disabledPlaylist ?? playlist);
+                                stillTheirs = IsUserInPlaylist(latest, GetCurrentUserId().ToString("N"));
+                                if (stillTheirs)
+                                {
+                                    latest.Enabled = false;
+                                }
+                            }) ?? throw new InvalidOperationException($"Smart playlist {id} could not be saved as disabled; its config can no longer be read");
+                            if (!stillTheirs)
+                            {
+                                return Forbid();
+                            }
+
+                            Services.Shared.AutoRefreshService.Instance?.UpdatePlaylistInCache(disabledPlaylist);
 
                             _logger.LogInformation("Disabled smart playlist: {PlaylistId} - {PlaylistName}", id, playlist.Name);
                             return Ok(new { message = $"Smart playlist '{playlist.Name}' has been disabled" });
@@ -948,12 +961,22 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                             var collectionService = _collectionService;
                             await collectionService.DisableAsync(collection);
 
+                            var stillTheirs = true;
                             var disabledCollection = await collectionStore.UpdateAsync(Guid.Parse(id), latest =>
                             {
-                                latest.Enabled = false;
                                 RefreshWriteBack.CopyJellyfinIds(collection, latest);
-                            });
-                            Services.Shared.AutoRefreshService.Instance?.UpdateCollectionInCache(disabledCollection ?? collection);
+                                stillTheirs = Guid.TryParse(latest.UserId, out var ownerId) && ownerId == GetCurrentUserId();
+                                if (stillTheirs)
+                                {
+                                    latest.Enabled = false;
+                                }
+                            }) ?? throw new InvalidOperationException($"Smart collection {id} could not be saved as disabled; its config can no longer be read");
+                            if (!stillTheirs)
+                            {
+                                return Forbid();
+                            }
+
+                            Services.Shared.AutoRefreshService.Instance?.UpdateCollectionInCache(disabledCollection);
 
                             _logger.LogInformation("Disabled smart collection: {CollectionId} - {CollectionName}", id, collection.Name);
                             return Ok(new { message = $"Smart collection '{collection.Name}' has been disabled" });
