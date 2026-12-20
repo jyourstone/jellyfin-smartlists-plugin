@@ -119,6 +119,21 @@ public class RefreshWriteBackTests
     }
 
     [Fact]
+    public void CopyJellyfinIds_LeavesTheStatisticsAlone()
+    {
+        // Disabling removes the Jellyfin playlists without refreshing the list
+        var disabled = Playlist((UserA, null));
+        disabled.ItemCount = 1;
+        var latest = Playlist((UserA, "a-id"));
+        latest.ItemCount = 42;
+
+        RefreshWriteBack.CopyJellyfinIds(disabled, latest);
+
+        Assert.Null(latest.UserPlaylists![0].JellyfinPlaylistId);
+        Assert.Equal(42, latest.ItemCount);
+    }
+
+    [Fact]
     public void Collection_EditSurvives_AndRefreshStateIsCopied()
     {
         var refreshed = new SmartCollectionDto

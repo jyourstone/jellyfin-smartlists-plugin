@@ -64,6 +64,26 @@ public sealed class SmartListStoreUpdateTests : IDisposable
     }
 
     [Fact]
+    public async Task LegacySingleUserList_FoundByScanning_KeepsTheRefreshedId()
+    {
+        // The direct lookup expects the dashed GUID as the name, so this file is only found by the scan,
+        // which used to hand back the old shape: user and playlist ID on the list, no UserPlaylists.
+        var id = Guid.NewGuid();
+        await File.WriteAllTextAsync(
+            Path.Combine(_fileSystem.BasePath, id.ToString("N") + ".json"),
+            $$"""{"Id":"{{id}}","Name":"Legacy","UserId":"{{UserA}}","JellyfinPlaylistId":"old-id"}""");
+        var store = new PlaylistStore(_fileSystem);
+
+        var refreshing = (await store.GetByIdAsync(id))!;
+        Assert.Equal("old-id", Assert.Single(refreshing.UserPlaylists!).JellyfinPlaylistId);
+
+        refreshing.UserPlaylists![0].JellyfinPlaylistId = "new-id";
+        await store.UpdateAsync(id, latest => RefreshWriteBack.CopyTo(refreshing, latest));
+
+        Assert.Equal("new-id", (await store.GetByIdAsync(id))!.UserPlaylists![0].JellyfinPlaylistId);
+    }
+
+    [Fact]
     public async Task UpdateAsync_ListNotInTheStore_WritesNothing()
     {
         var store = new PlaylistStore(_fileSystem);

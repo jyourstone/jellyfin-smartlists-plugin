@@ -65,6 +65,8 @@ namespace Jellyfin.Plugin.SmartLists.Services.Playlists
             var result = allPlaylists.FirstOrDefault(p => string.Equals(p.Id, id.ToString(), StringComparison.OrdinalIgnoreCase));
             if (result != null)
             {
+                // The scan does not fold the legacy single-user fields into UserPlaylists; the direct load does
+                MigrateToUserPlaylists(result);
                 _logger?.LogDebug("PlaylistStore.GetByIdAsync (fallback): Loaded playlist {Name} with {ImageCount} custom images",
                     result.Name, result.CustomImages?.Count ?? 0);
             }

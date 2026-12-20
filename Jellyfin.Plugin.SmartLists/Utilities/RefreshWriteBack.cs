@@ -17,7 +17,7 @@ namespace Jellyfin.Plugin.SmartLists.Utilities
             ArgumentNullException.ThrowIfNull(latest);
 
             CopyStatistics(refreshed, latest);
-            latest.JellyfinCollectionId = refreshed.JellyfinCollectionId;
+            CopyJellyfinIds(refreshed, latest);
         }
 
         public static void CopyTo(SmartPlaylistDto refreshed, SmartPlaylistDto latest)
@@ -26,22 +26,41 @@ namespace Jellyfin.Plugin.SmartLists.Utilities
             ArgumentNullException.ThrowIfNull(latest);
 
             CopyStatistics(refreshed, latest);
+            CopyJellyfinIds(refreshed, latest);
+        }
 
-            if (refreshed.AllUsers && latest.AllUsers)
+        /// <summary>
+        /// Copies only the Jellyfin item IDs, for a caller that removed or wrote Jellyfin items without
+        /// refreshing the list (disabling it, for example).
+        /// </summary>
+        public static void CopyJellyfinIds(SmartCollectionDto source, SmartCollectionDto latest)
+        {
+            ArgumentNullException.ThrowIfNull(source);
+            ArgumentNullException.ThrowIfNull(latest);
+
+            latest.JellyfinCollectionId = source.JellyfinCollectionId;
+        }
+
+        /// <inheritdoc cref="CopyJellyfinIds(SmartCollectionDto, SmartCollectionDto)"/>
+        public static void CopyJellyfinIds(SmartPlaylistDto source, SmartPlaylistDto latest)
+        {
+            ArgumentNullException.ThrowIfNull(source);
+            ArgumentNullException.ThrowIfNull(latest);
+
+            if (source.AllUsers && latest.AllUsers)
             {
                 // An all-users list takes its users from Jellyfin at refresh time
-                latest.UserPlaylists = refreshed.UserPlaylists;
+                latest.UserPlaylists = source.UserPlaylists;
                 return;
             }
 
             // Which users the list is for belongs to the editor: only users still on the list get an ID.
-            // Both copies come from the store's loader, which has already folded the legacy single-user
-            // fields into UserPlaylists.
+            // Both copies come from the store, which folds the legacy single-user fields into UserPlaylists.
             foreach (var mapping in latest.UserPlaylists ?? [])
             {
-                if (PlaylistUserResolver.FindMapping(refreshed, mapping.UserId) is { } refreshedMapping)
+                if (PlaylistUserResolver.FindMapping(source, mapping.UserId) is { } sourceMapping)
                 {
-                    mapping.JellyfinPlaylistId = refreshedMapping.JellyfinPlaylistId;
+                    mapping.JellyfinPlaylistId = sourceMapping.JellyfinPlaylistId;
                 }
             }
         }

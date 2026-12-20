@@ -1194,6 +1194,9 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
 
                 // Determine type and route to appropriate handler
                 // Try to find existing list to determine type
+                // An edit that deletes Jellyfin items waits for the operation in flight; see the method
+                using var processingLock = await _refreshQueueService.AcquireProcessingLockForEditAsync(guidId, list, canChangeUsers: true).ConfigureAwait(false);
+
                 var playlistStore = GetPlaylistStore();
                 var existingPlaylist = await playlistStore.GetByIdAsync(guidId);
                 if (existingPlaylist != null)
@@ -2422,11 +2425,16 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                         var playlistService = GetPlaylistService();
                         await playlistService.DeleteAllJellyfinPlaylistsForUsersAsync(playlist);
 
-                        // Only save the configuration if the Jellyfin operation succeeds
-                        await playlistStore.SaveAsync(playlist);
+                        // Only save the configuration if the Jellyfin operation succeeds. Edits do not wait
+                        // for the lock above, so write just this change onto the latest stored copy.
+                        var disabledPlaylist = await playlistStore.UpdateAsync(guidId, latest =>
+                        {
+                            latest.Enabled = false;
+                            RefreshWriteBack.CopyJellyfinIds(playlist, latest);
+                        });
 
                         // Update the auto-refresh cache with the disabled playlist
-                        AutoRefreshService.Instance?.UpdatePlaylistInCache(playlist);
+                        AutoRefreshService.Instance?.UpdatePlaylistInCache(disabledPlaylist ?? playlist);
 
                         logger.LogInformation("Disabled smart playlist: {PlaylistId} - {PlaylistName}", id, playlist.Name);
                         return Ok(new { message = $"Smart playlist '{playlist.Name}' has been disabled" });
@@ -2454,8 +2462,12 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                         var collectionService = GetCollectionService();
                         await collectionService.DisableAsync(collection);
 
-                        await collectionStore.SaveAsync(collection);
-                        AutoRefreshService.Instance?.UpdateCollectionInCache(collection);
+                        var disabledCollection = await collectionStore.UpdateAsync(guidId, latest =>
+                        {
+                            latest.Enabled = false;
+                            RefreshWriteBack.CopyJellyfinIds(collection, latest);
+                        });
+                        AutoRefreshService.Instance?.UpdateCollectionInCache(disabledCollection ?? collection);
 
                         logger.LogInformation("Disabled smart collection: {CollectionId} - {CollectionName}", id, collection.Name);
                         return Ok(new { message = $"Smart collection '{collection.Name}' has been disabled" });
