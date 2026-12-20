@@ -897,6 +897,10 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
         {
             try
             {
+                // Serialize against the refresh queue: disabling deletes the Jellyfin items a running
+                // refresh of this list is writing to, so wait for the operation in flight.
+                using var processingLock = await _refreshQueueService.AcquireProcessingLockAsync().ConfigureAwait(false);
+
                 return await ExecuteListAction(
                     id,
                     async playlist =>

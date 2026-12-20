@@ -8,6 +8,7 @@ using Jellyfin.Database.Implementations.Entities;
 using Jellyfin.Plugin.SmartLists.Core.Enums;
 using Jellyfin.Plugin.SmartLists.Core.Models;
 using Jellyfin.Plugin.SmartLists.Core.QueryEngine;
+using Jellyfin.Plugin.SmartLists.Services.Abstractions;
 using Jellyfin.Plugin.SmartLists.Services.Collections;
 using Jellyfin.Plugin.SmartLists.Services.ExternalList;
 using Jellyfin.Plugin.SmartLists.Services.Playlists;
@@ -353,6 +354,9 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
             }
             finally
             {
+                // Also after a failed operation: it may have written an item before it failed
+                await RemoveJellyfinItemsIfDisabledAsync(item, cancellationToken);
+
                 // Bound ancestor-memo staleness to a single list refresh. RefreshCache itself is
                 // per-user and survives until the whole queue drains, but each AncestorValuesById
                 // entry embeds every value above it, so a season/library retag would otherwise
@@ -364,6 +368,94 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
                     cache.AlbumArtists.Clear();
                 }
             }
+        }
+
+        /// <summary>
+        /// Disabling a list removes its Jellyfin playlists or collection, but a refresh that was already
+        /// running works on the copy it loaded while the list was still enabled and writes them again.
+        /// Remove them here, the way disabling does, so a disabled list never keeps a Jellyfin item.
+        /// Never throws, except on cancellation: the operation's own outcome stands.
+        /// </summary>
+        private async Task RemoveJellyfinItemsIfDisabledAsync(RefreshQueueItem item, CancellationToken cancellationToken)
+        {
+            if (cancellationToken.IsCancellationRequested || !Guid.TryParse(item.ListId, out var listId))
+            {
+                return;
+            }
+
+            try
+            {
+                var fileSystem = new SmartListFileSystem(_applicationPaths);
+                if (item.ListType == SmartListType.Playlist)
+                {
+                    await RemoveJellyfinItemsIfDisabledAsync(
+                        new PlaylistStore(fileSystem),
+                        GetPlaylistService(),
+                        listId,
+                        playlist => playlist.UserPlaylists?.Select(mapping => mapping.JellyfinPlaylistId) ?? [],
+                        RefreshWriteBack.CopyTo,
+                        Core.Constants.MediaTypes.Playlist,
+                        cancellationToken).ConfigureAwait(false);
+                }
+                else if (item.ListType == SmartListType.Collection)
+                {
+                    await RemoveJellyfinItemsIfDisabledAsync(
+                        new CollectionStore(fileSystem),
+                        GetCollectionService(),
+                        listId,
+                        collection => [collection.JellyfinCollectionId],
+                        RefreshWriteBack.CopyTo,
+                        Core.Constants.MediaTypes.Collection,
+                        cancellationToken).ConfigureAwait(false);
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "Could not remove the Jellyfin items of disabled list '{ListName}' ({ListId})", item.ListName, item.ListId);
+            }
+        }
+
+        private async Task RemoveJellyfinItemsIfDisabledAsync<TDto>(
+            ISmartListStore<TDto> store,
+            ISmartListService<TDto> service,
+            Guid listId,
+            Func<TDto, IEnumerable<string?>> jellyfinItemIds,
+            Action<TDto, TDto> copyRefreshState,
+            string containerMediaType,
+            CancellationToken cancellationToken)
+            where TDto : SmartListDto
+        {
+            var stored = await store.GetByIdAsync(listId).ConfigureAwait(false);
+            if (stored is not { Enabled: false })
+            {
+                return;
+            }
+
+            var itemIds = jellyfinItemIds(stored)
+                .Select(id => Guid.TryParse(id, out var itemId) ? itemId : Guid.Empty)
+                .Where(itemId => itemId != Guid.Empty)
+                .ToList();
+            if (itemIds.Count == 0)
+            {
+                return;
+            }
+
+            _logger.LogInformation("List '{ListName}' is disabled but still has Jellyfin items; removing them", stored.Name);
+
+            // DisableAsync clears the IDs of the items it removed on the DTO; copyRefreshState persists exactly those.
+            await service.DisableAsync(stored, cancellationToken).ConfigureAwait(false);
+            await store.UpdateAsync(listId, latest => copyRefreshState(stored, latest)).ConfigureAwait(false);
+
+            // Lists refreshed later in this drain must stop seeing the removed items
+            foreach (var cache in _refreshCaches.Values)
+            {
+                foreach (var itemId in itemIds)
+                {
+                    cache.OnContainerRemoved(itemId);
+                }
+            }
+
+            InvalidateContainerMediaCaches(containerMediaType);
         }
 
         /// <summary>
@@ -634,7 +726,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
                 user,
                 playlistSpecificMedia,
                 refreshCache,
-                async (updatedDto) => await playlistStore.SaveAsync(updatedDto),
+                updatedDto => SaveRefreshStateAsync(playlistStore, updatedDto, RefreshWriteBack.CopyTo),
                 progressCallback,
                 cancellationToken);
 
@@ -647,6 +739,24 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
             if (!success)
             {
                 throw new InvalidOperationException($"Playlist refresh failed for user {user.Username}: {message}");
+            }
+        }
+
+        /// <summary>
+        /// Persists what a refresh produced by merging it into the latest stored copy of the list
+        /// (see <see cref="RefreshWriteBack"/>, #593).
+        /// </summary>
+        private async Task SaveRefreshStateAsync<TDto>(ISmartListStore<TDto> store, TDto refreshed, Action<TDto, TDto> copyRefreshState)
+            where TDto : SmartListDto
+        {
+            var saved = Guid.TryParse(refreshed.Id, out var listId)
+                && await store.UpdateAsync(listId, latest => copyRefreshState(refreshed, latest)).ConfigureAwait(false) != null;
+            if (!saved)
+            {
+                // Deleted or converted to the other list type while refreshing, or its config could not be
+                // read (already warned about when the refresh loaded it): not ours to rewrite.
+                _logger.LogDebug("No stored {ListType} config to merge into for list '{ListName}' ({ListId}); refresh state not saved",
+                    refreshed.Type, refreshed.Name, refreshed.Id);
             }
         }
 
@@ -718,7 +828,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
                 ownerUser,
                 collectionSpecificMedia,
                 refreshCache,
-                async (updatedDto) => await collectionStore.SaveAsync(updatedDto),
+                updatedDto => SaveRefreshStateAsync(collectionStore, updatedDto, RefreshWriteBack.CopyTo),
                 progressCallback,
                 cancellationToken);
 

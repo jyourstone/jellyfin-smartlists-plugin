@@ -1,0 +1,119 @@
+using System.Reflection;
+using Jellyfin.Plugin.SmartLists.Core.Models;
+using Jellyfin.Plugin.SmartLists.Services.Collections;
+using Jellyfin.Plugin.SmartLists.Services.Playlists;
+using Jellyfin.Plugin.SmartLists.Services.Shared;
+using Jellyfin.Plugin.SmartLists.Utilities;
+using MediaBrowser.Controller;
+
+namespace Jellyfin.Plugin.SmartLists.Tests.Services.Shared;
+
+/// <summary>
+/// The stores against real files in a temp folder: <c>UpdateAsync</c> works on the latest stored copy,
+/// and saves of one list do not collide on its shared config.json.tmp.
+/// </summary>
+public sealed class SmartListStoreUpdateTests : IDisposable
+{
+    private const string UserA = "11111111111111111111111111111111";
+
+    private readonly string _dataPath = Directory.CreateTempSubdirectory("smartlists-tests-").FullName;
+    private readonly SmartListFileSystem _fileSystem;
+
+    public SmartListStoreUpdateTests()
+    {
+        var paths = DispatchProxy.Create<IServerApplicationPaths, DataPathOnly>();
+        ((DataPathOnly)(object)paths).DataPath = _dataPath;
+        _fileSystem = new SmartListFileSystem(paths);
+    }
+
+    public void Dispose() => Directory.Delete(_dataPath, recursive: true);
+
+    private static SmartPlaylistDto NewPlaylist(Guid id) => new()
+    {
+        Id = id.ToString(),
+        Name = "List",
+        UserPlaylists = [new SmartPlaylistDto.UserPlaylistMapping { UserId = UserA }],
+        RandomGroupSelection = new RandomGroupSelectionDto { Enabled = true, GroupBy = "SeriesName", MinimumItems = 1 },
+    };
+
+    [Fact]
+    public async Task EditSavedDuringARefresh_SurvivesTheRefreshWriteBack()
+    {
+        var store = new PlaylistStore(_fileSystem);
+        var id = Guid.NewGuid();
+        await store.SaveAsync(NewPlaylist(id));
+
+        // The refresh loads its copy...
+        var refreshing = (await store.GetByIdAsync(id))!;
+
+        // ...the user unticks Random Group Selection and saves while it runs...
+        var edited = (await store.GetByIdAsync(id))!;
+        edited.RandomGroupSelection = null;
+        await store.SaveAsync(edited);
+
+        // ...and the refresh finishes and writes its state back.
+        refreshing.ItemCount = 12;
+        refreshing.UserPlaylists![0].JellyfinPlaylistId = "created-by-refresh";
+        var saved = await store.UpdateAsync(id, latest => RefreshWriteBack.CopyTo(refreshing, latest));
+
+        Assert.NotNull(saved);
+        var stored = (await store.GetByIdAsync(id))!;
+        Assert.Null(stored.RandomGroupSelection);
+        Assert.Equal(12, stored.ItemCount);
+        Assert.Equal("created-by-refresh", stored.UserPlaylists![0].JellyfinPlaylistId);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_ListNotInTheStore_WritesNothing()
+    {
+        var store = new PlaylistStore(_fileSystem);
+        var id = Guid.NewGuid();
+        var called = false;
+
+        Assert.Null(await store.UpdateAsync(id, _ => called = true));
+
+        Assert.False(called);
+        Assert.False(Directory.Exists(_fileSystem.GetSmartListFolderPath(id.ToString())));
+    }
+
+    [Fact]
+    public async Task UpdateAsync_ListConvertedToACollection_IsNotOverwrittenByThePlaylistStore()
+    {
+        // Both types share /smartlists/{guid}/config.json
+        var id = Guid.NewGuid();
+        await new PlaylistStore(_fileSystem).SaveAsync(NewPlaylist(id));
+        var collections = new CollectionStore(_fileSystem);
+        await collections.SaveAsync(new SmartCollectionDto { Id = id.ToString(), Name = "Converted" });
+
+        Assert.Null(await new PlaylistStore(_fileSystem).UpdateAsync(id, latest => latest.Name = "Stale"));
+
+        Assert.Equal("Converted", (await collections.GetByIdAsync(id))!.Name);
+    }
+
+    [Fact]
+    public async Task ConcurrentSavesOfOneList_DoNotCollide()
+    {
+        var store = new PlaylistStore(_fileSystem);
+        var id = Guid.NewGuid();
+        await store.SaveAsync(NewPlaylist(id));
+
+        // Unserialized, these race on config.json.tmp and one fails with FileNotFoundException
+        await Task.WhenAll(Enumerable.Range(0, 40).Select(i => Task.Run(() =>
+            i % 2 == 0
+                ? store.SaveAsync(NewPlaylist(id))
+                : store.UpdateAsync(id, latest => latest.ItemCount = i))));
+
+        Assert.NotNull(await store.GetByIdAsync(id));
+    }
+
+    /// <summary>The real <see cref="SmartListFileSystem"/> reads only DataPath; anything else fails loudly.</summary>
+    public class DataPathOnly : DispatchProxy
+    {
+        public string DataPath { get; set; } = string.Empty;
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+            => targetMethod?.Name == "get_DataPath"
+                ? DataPath
+                : throw new NotSupportedException($"IServerApplicationPaths.{targetMethod?.Name} is not stubbed.");
+    }
+}

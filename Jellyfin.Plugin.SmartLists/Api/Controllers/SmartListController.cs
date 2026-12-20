@@ -2401,6 +2401,10 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                     return BadRequest("Invalid list ID format");
                 }
 
+                // Serialize against the refresh queue: disabling deletes the Jellyfin items a running
+                // refresh of this list is writing to, so wait for the operation in flight.
+                using var processingLock = await _refreshQueueService.AcquireProcessingLockAsync().ConfigureAwait(false);
+
                 // Try playlist first
                 var playlistStore = GetPlaylistStore();
                 var playlist = await playlistStore.GetByIdAsync(guidId);

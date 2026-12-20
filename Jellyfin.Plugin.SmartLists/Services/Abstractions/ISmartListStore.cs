@@ -26,6 +26,12 @@ namespace Jellyfin.Plugin.SmartLists.Services.Abstractions
         Task<TDto> SaveAsync(TDto dto);
 
         /// <summary>
+        /// Loads the stored list, applies <paramref name="update"/> to it and saves it, as one step that no
+        /// other save can interleave with. Returns null, and writes nothing, when the list is not in the store.
+        /// </summary>
+        Task<TDto?> UpdateAsync(Guid id, Action<TDto> update);
+
+        /// <summary>
         /// Deletes a smart list by ID
         /// </summary>
         Task DeleteAsync(Guid id);

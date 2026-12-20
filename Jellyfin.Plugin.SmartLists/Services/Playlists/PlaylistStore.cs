@@ -78,8 +78,24 @@ namespace Jellyfin.Plugin.SmartLists.Services.Playlists
             return playlists;
         }
 
+        public Task<SmartPlaylistDto> SaveAsync(SmartPlaylistDto smartPlaylist)
+            => SmartListFileSystem.WithConfigWriteLockAsync(() => SaveCoreAsync(smartPlaylist));
+
+        public Task<SmartPlaylistDto?> UpdateAsync(Guid id, Action<SmartPlaylistDto> update)
+            => SmartListFileSystem.WithConfigWriteLockAsync<SmartPlaylistDto?>(async () =>
+            {
+                var latest = await GetByIdAsync(id).ConfigureAwait(false);
+                if (latest == null)
+                {
+                    return null;
+                }
+
+                update(latest);
+                return await SaveCoreAsync(latest).ConfigureAwait(false);
+            });
+
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA3003:Review code for file path injection vulnerabilities", Justification = "Playlist ID is validated as GUID before use in file paths, preventing path injection")]
-        public async Task<SmartPlaylistDto> SaveAsync(SmartPlaylistDto smartPlaylist)
+        private async Task<SmartPlaylistDto> SaveCoreAsync(SmartPlaylistDto smartPlaylist)
         {
             ArgumentNullException.ThrowIfNull(smartPlaylist);
 

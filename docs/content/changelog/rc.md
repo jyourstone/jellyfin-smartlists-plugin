@@ -13,6 +13,14 @@ A non-zero final segment is the RC number — older entries instead number the R
 itself (`v10.10.10.0-rc3`), which is the scheme used before the number moved into the version.
 
 
+## Unreleased
+
+**Bug Fixes**
+
+- A change saved to a list while that list was still refreshing could be undone when the refresh finished, so the old settings came back. This could affect any setting, and was most likely on lists that take long to refresh. Changes saved during a refresh are now kept ([#593](https://github.com/jyourstone/jellyfin-smartlists-plugin/issues/593)).
+- Disabling a list while it was refreshing could turn the list back on, leave its playlist or collection in Jellyfin, or fail with an error. Disabling now waits for the running refresh to finish, so it can take a moment, and the list ends up disabled with nothing left behind.
+
+
 ## v12.4.0.2-rc
 
 *2026-12-19 · [release notes](https://github.com/jyourstone/jellyfin-smartlists-plugin/releases/tag/v12.4.0.2-rc)*
