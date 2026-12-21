@@ -520,6 +520,7 @@
         const displayNames = {
             'People': 'People (All)',
             'Actors': 'People (Actors)',
+            'ActorRoles': 'People (Actor Roles)',
             'Directors': 'People (Directors)',
             'Composers': 'People (Composers)',
             'Writers': 'People (Writers)',

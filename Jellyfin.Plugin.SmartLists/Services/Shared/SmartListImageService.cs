@@ -5,7 +5,9 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using MediaBrowser.Controller;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
+using Microsoft.Net.Http.Headers;
 
 namespace Jellyfin.Plugin.SmartLists.Services.Shared
 {
@@ -29,14 +31,18 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
         private string LegacyImagesBasePath { get; }
 
         /// <summary>
-        /// Allowed image extensions (matching Jellyfin's supported formats).
+        /// Image extensions matching Jellyfin's supported formats.
         /// </summary>
         private static readonly string[] SupportedImageExtensions =
         {
             ".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".avif", ".svg", ".tiff", ".tif", ".apng", ".ico"
         };
 
-        private static readonly HashSet<string> AllowedExtensions = new(SupportedImageExtensions, StringComparer.OrdinalIgnoreCase);
+        /// <summary>
+        /// Extensions accepted for new uploads: all of the above but .svg, refused because an SVG can carry script.
+        /// SVG covers stored before stay in <see cref="ImageFileExtensions"/>, so cleanup still finds them.
+        /// </summary>
+        private static readonly HashSet<string> AllowedExtensions = new(SupportedImageExtensions.Where(e => e != ".svg"), StringComparer.OrdinalIgnoreCase);
 
         /// <summary>
         /// Valid image types that can be uploaded.
@@ -379,7 +385,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
                 var validContentTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
                 {
                     "image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif",
-                    "image/bmp", "image/avif", "image/svg+xml", "image/tiff", "image/apng", "image/x-icon"
+                    "image/bmp", "image/avif", "image/tiff", "image/apng", "image/x-icon"
                 };
 
                 if (!validContentTypes.Contains(contentType))
@@ -389,6 +395,38 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
             }
 
             return (true, null);
+        }
+
+        /// <summary>
+        /// The content type to serve a stored image with, adding to <paramref name="responseHeaders"/> any headers
+        /// it needs. Both image routes serve through this, so they answer alike. A list saved before SVG uploads
+        /// were refused can still have an SVG cover: it keeps its own type so an &lt;img&gt; shows it, but is sent
+        /// as a download, unsniffable and sandboxed, so opening its URL directly runs no script.
+        /// </summary>
+        internal static string PrepareImageResponse(string imagePath, IHeaderDictionary responseHeaders)
+        {
+            var extension = Path.GetExtension(imagePath).ToLowerInvariant();
+            if (extension == ".svg")
+            {
+                responseHeaders[HeaderNames.ContentDisposition] = "attachment";
+                responseHeaders[HeaderNames.XContentTypeOptions] = "nosniff";
+                responseHeaders[HeaderNames.ContentSecurityPolicy] = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
+            }
+
+            return extension switch
+            {
+                ".jpg" or ".jpeg" => "image/jpeg",
+                ".png" => "image/png",
+                ".webp" => "image/webp",
+                ".gif" => "image/gif",
+                ".bmp" => "image/bmp",
+                ".avif" => "image/avif",
+                ".svg" => "image/svg+xml",
+                ".tiff" or ".tif" => "image/tiff",
+                ".apng" => "image/apng",
+                ".ico" => "image/x-icon",
+                _ => "application/octet-stream"
+            };
         }
 
         /// <summary>

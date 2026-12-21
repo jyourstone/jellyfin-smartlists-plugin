@@ -3367,23 +3367,7 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                 return NotFound(new { message = "Image not found" });
             }
 
-            var extension = Path.GetExtension(imagePath).ToLowerInvariant();
-            var contentType = extension switch
-            {
-                ".jpg" or ".jpeg" => "image/jpeg",
-                ".png" => "image/png",
-                ".webp" => "image/webp",
-                ".gif" => "image/gif",
-                ".bmp" => "image/bmp",
-                ".avif" => "image/avif",
-                ".svg" => "image/svg+xml",
-                ".tiff" or ".tif" => "image/tiff",
-                ".apng" => "image/apng",
-                ".ico" => "image/x-icon",
-                _ => "application/octet-stream"
-            };
-
-            return PhysicalFile(imagePath, contentType);
+            return PhysicalFile(imagePath, SmartListImageService.PrepareImageResponse(imagePath, Response.Headers));
         }
 
         /// <summary>

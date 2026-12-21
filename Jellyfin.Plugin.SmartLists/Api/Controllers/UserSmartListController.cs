@@ -790,21 +790,29 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                 var collectionTask = collectionStore.GetAllAsync();
                 await Task.WhenAll(playlistTask, collectionTask).ConfigureAwait(false);
                 
+                // Only what RefreshSmartList would accept: enabled lists, and collections only with the permission
                 var allPlaylists = await playlistTask;
-                var playlists = allPlaylists
-                    .Where(p => IsUserInPlaylist(p, normalizedUserId))
-                    .ToList();
+                var ownPlaylists = allPlaylists.Where(p => IsUserInPlaylist(p, normalizedUserId)).ToList();
+                var playlists = ownPlaylists.Where(p => p.Enabled).ToList();
                 
+                var canManageCollections = CanUserManageCollections();
                 var allCollections = await collectionTask;
-                var collections = allCollections
+                var ownCollections = allCollections
                     .Where(c => c.UserId != null && Guid.TryParse(c.UserId, out var cUserId) && cUserId == userId)
                     .ToList();
+                var collections = ownCollections.Where(c => canManageCollections && c.Enabled).ToList();
                 
                 var totalLists = playlists.Count + collections.Count;
                 
+                // The user page shows the message as it is, so it says how many of the user's lists were left out
+                var skippedCount = ownPlaylists.Count + ownCollections.Count - totalLists;
+                var skippedNote = skippedCount > 0
+                    ? $" Skipped {skippedCount}: disabled lists are not refreshed, and collections need the permission to manage collections."
+                    : string.Empty;
+                
                 if (totalLists == 0)
                 {
-                    return Ok(new { message = "No lists found for the current user." });
+                    return Ok(new { message = "No lists to refresh." + skippedNote, queuedCount = 0, skippedCount });
                 }
                 
                 // Queue refresh operations for all user's lists
@@ -826,8 +834,9 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                 
                 return Ok(new
                 {
-                    message = $"Queued {queuedCount} list(s) for refresh. They will be processed in the background.",
-                    queuedCount = queuedCount
+                    message = $"Queued {queuedCount} list(s) for refresh. They will be processed in the background." + skippedNote,
+                    queuedCount = queuedCount,
+                    skippedCount
                 });
             }
             catch (UnauthorizedAccessException ex)
@@ -1119,6 +1128,13 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                 // including the playlist<->collection conversion paths, which bypass the
                 // per-branch update logic entirely.
                 list.MigrateLegacyFields();
+
+                // The same goes for what only the admin page may decide. Reset here, so every branch
+                // below gets it, the collection-to-playlist conversion included.
+                if (list is SmartPlaylistDto requestedPlaylist)
+                {
+                    requestedPlaylist.AllUsers = false;
+                }
 
                 if (await RefuseUnlessOwnedAsync(id).ConfigureAwait(false) is { } refusal)
                 {
@@ -1922,6 +1938,15 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                     {
                         return Forbid();
                     }
+
+                    // Enforce collection management permission
+                    if (!CanUserManageCollections())
+                    {
+                        return StatusCode(StatusCodes.Status403Forbidden, new
+                        {
+                            message = "You do not have permission to manage collections. Contact your administrator to grant the 'Allow this user to manage collections' permission."
+                        });
+                    }
                 }
 
                 // Validate the image
@@ -2039,6 +2064,15 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                     if (collection.UserId == null || !Guid.TryParse(collection.UserId, out var cUserId) || cUserId != userId)
                     {
                         return Forbid();
+                    }
+
+                    // Enforce collection management permission
+                    if (!CanUserManageCollections())
+                    {
+                        return StatusCode(StatusCodes.Status403Forbidden, new
+                        {
+                            message = "You do not have permission to manage collections. Contact your administrator to grant the 'Allow this user to manage collections' permission."
+                        });
                     }
                 }
 
@@ -2225,17 +2259,7 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                 return NotFound(new { message = "Image not found" });
             }
 
-            var extension = Path.GetExtension(imagePath).ToLowerInvariant();
-            var contentType = extension switch
-            {
-                ".jpg" or ".jpeg" => "image/jpeg",
-                ".png" => "image/png",
-                ".webp" => "image/webp",
-                ".gif" => "image/gif",
-                _ => "application/octet-stream"
-            };
-
-            return PhysicalFile(imagePath, contentType);
+            return PhysicalFile(imagePath, SmartListImageService.PrepareImageResponse(imagePath, Response.Headers));
         }
 
         /// <summary>

@@ -256,9 +256,11 @@ Do not include a title line here — that's assembled separately in step 6.
 
 #### Fold in the Unreleased section
 
-`docs/content/changelog.md` opens with an `## Unreleased` section. It is where user-facing notes are written **when the change is made**, not at release time — behaviour changes that commit messages and PR titles cannot express on their own ("your existing lists will return fewer items after this upgrade").
+`docs/content/changelog/rc.md` opens with an `## Unreleased` section. It is where user-facing notes are written **when the change is made**, not at release time — behaviour changes that commit messages and PR titles cannot express on their own ("your existing lists will return fewer items after this upgrade").
 
 Read it and merge its content into the generated changelog. It is hand-written and describes impact, so **prefer its wording over anything derived from commit messages** where the two overlap. If the section is empty or absent, carry on with the generated changelog alone.
+
+On a `stable` run the checkout is `12-release`, which does not have notes written since the previous stable: read the section from `origin/main` (`git show origin/main:docs/content/changelog/rc.md`). When releasing a subset of `main`, fold only the notes for changes up to the chosen commit and leave the others in the section.
 
 ### 6. Tag message format — critical
 
@@ -335,7 +337,7 @@ Write the entry to the page matching the release type:
 
 1. Add `## <new-version>` at the top of the entry list (directly below the page intro), with an italic line beneath it: `*<YYYY-MM-DD> · [release notes](https://github.com/jyourstone/jellyfin-smartlists-plugin/releases/tag/<new-version>)*`.
 2. Add the changelog body from step 5, including anything folded in from Unreleased.
-3. **Remove** the `## Unreleased` section from `rc.md` — heading, italic line and content — for **both** release types. Do not leave an empty one behind. Whoever writes the next user-facing note re-adds it.
+3. **Remove** the `## Unreleased` section from `rc.md` — heading, italic line and content — for **both** release types. Do not leave an empty one behind. Whoever writes the next user-facing note re-adds it. A subset release removes only the notes it folded.
 
 The `## Unreleased` section always lives on `rc.md`, since RCs are what its contents reach first.
 
@@ -346,7 +348,7 @@ The `## Unreleased` section always lives on `rc.md`, since RCs are what its cont
 Then commit and push **on `main`** (switching branches first if the release is a `stable` and you are standing on `12-release`):
 
 ```bash
-git add docs/content/changelog.md
+git add docs/content/changelog/rc.md docs/content/changelog/stable.md
 git commit -m "docs: changelog for <new-version>"
 git push origin main
 ```
@@ -362,11 +364,13 @@ git merge --ff-only origin/main     # or the specific <sha> if releasing a subse
 git push origin 12-release
 ```
 
+A subset release fast-forwards to a commit older than the 8a commit, so it does not carry the entry: the stable docs site shows it once a later release moves `12-release` past it.
+
 Pushing the branch is **not optional**. The mkdocs Cloudflare Worker publishes from `12-release`; if the branch moves only locally, the tag ships but the docs site keeps serving the previous release's content with no visible error. If either command fails, stop before tagging — a tag on an unadvanced branch would point at the old tree.
 
 #### Step 8c: Create and push the tag
 
-Tag the commit the release actually ships: `main` for an RC, `12-release` for a stable. Both now include the changelog entry from 8a.
+Tag the commit the release actually ships: `main` for an RC, `12-release` for a stable. Both now include the changelog entry from 8a, except a subset stable (see 8b). Its release notes are complete either way: they come from the tag message.
 
 Write the changelog text to a temporary file and use `-F` — passing a multi-line message with embedded quotes/backticks through `-m "..."` is a shell-quoting accident waiting to happen:
 
