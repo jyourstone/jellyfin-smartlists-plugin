@@ -1,7 +1,6 @@
 using Jellyfin.Plugin.SmartLists.Core;
 using Jellyfin.Plugin.SmartLists.Core.Models;
 using Jellyfin.Plugin.SmartLists.Core.QueryEngine;
-using Jellyfin.Plugin.SmartLists.Services.Shared;
 using Jellyfin.Plugin.SmartLists.Tests.Support;
 using MediaBrowser.Controller.Entities;
 using Expression = Jellyfin.Plugin.SmartLists.Core.QueryEngine.Expression;
@@ -46,9 +45,6 @@ public class RandomGroupSelectionTests
             Order = orderName == null ? null : new OrderDto { Name = orderName },
         });
 
-    private static Guid[] Filter(SmartList list, params BaseItem[] pool)
-        => [.. list.FilterPlaylistItems(pool, BaseItem.LibraryManager, TestItems.User, new RefreshQueueService.RefreshCache())];
-
     private static Guid[] IdsByName(params BaseItem[] items)
         => [.. items.OrderBy(i => i.Name, StringComparer.Ordinal).Select(i => i.Id)];
 
@@ -75,7 +71,7 @@ public class RandomGroupSelectionTests
         var drama = TestItems.Mov("Rain Man", genres: ["Drama"]);
         var bootleg = TestItems.Mov("Bootleg Drama", genres: ["Drama"]);
 
-        var result = Filter(MakeList("Genres"), actionOne, actionTwo, crossover, comedy, drama, bootleg);
+        var result = TestItems.Filter(MakeList("Genres"), actionOne, actionTwo, crossover, comedy, drama, bootleg);
 
         Guid[][] possiblePicks =
         [
@@ -108,7 +104,7 @@ public class RandomGroupSelectionTests
         var seen = new HashSet<string>();
         for (var run = 0; run < 300 && seen.Count < picks.Count; run++)
         {
-            var result = Filter(MakeList("Tags", minimumItems: 2), pool);
+            var result = TestItems.Filter(MakeList("Tags", minimumItems: 2), pool);
 
             var pick = picks.SingleOrDefault(p => p.Value.SequenceEqual(result));
             Assert.True(pick.Key != null, "every run must return exactly one eligible group");
@@ -137,98 +133,66 @@ public class RandomGroupSelectionTests
     [InlineData("Tags")]
     public void EverySupportedGroupBy_PicksTheOneGroupThatClearsMinimumItems(string groupBy)
     {
-        BaseItem[] keep;
-        BaseItem[] pool;
-        string mediaType;
+        var (mediaType, one, two, other) = GroupOfTwoAndGroupOfOne(groupBy);
 
+        var result = TestItems.Filter(MakeList(groupBy, minimumItems: 2, mediaType: mediaType), one, other, two);
+
+        Assert.Equal(new[] { one.Id, two.Id }.Order(), result.Order());
+    }
+
+    /// <summary>Two items that share a <paramref name="groupBy"/> value, one that does not, and the list's media type.</summary>
+    private static (string MediaType, BaseItem One, BaseItem Two, BaseItem Other) GroupOfTwoAndGroupOfOne(string groupBy)
+    {
         switch (groupBy)
         {
             case "Artists":
-            {
-                mediaType = MediaTypeConstants.Audio;
-                var one = TestItems.Track("Album A", 1, 1, artist: "Big Artist");
-                var two = TestItems.Track("Album B", 1, 2, artist: "Big Artist");
-                var other = TestItems.Track("Album A", 1, 3, artist: "Small Artist");
-                keep = [one, two];
-                pool = [one, other, two];
-                break;
-            }
+                return (MediaTypeConstants.Audio,
+                    TestItems.Track("Album A", 1, 1, artist: "Big Artist"),
+                    TestItems.Track("Album B", 1, 2, artist: "Big Artist"),
+                    TestItems.Track("Album A", 1, 3, artist: "Small Artist"));
 
             case "AlbumArtists":
             {
-                mediaType = MediaTypeConstants.Audio;
                 var one = TestItems.Track("Album A", 1, 1, artist: "Guest");
                 var two = TestItems.Track("Album B", 1, 2, artist: "Guest");
                 var other = TestItems.Track("Album C", 1, 3, artist: "Guest");
                 one.AlbumArtists = ["Big Band"];
                 two.AlbumArtists = ["Big Band"];
                 other.AlbumArtists = ["Small Band"];
-                keep = [one, two];
-                pool = [one, other, two];
-                break;
+                return (MediaTypeConstants.Audio, one, two, other);
             }
 
             case "Album":
-            {
-                mediaType = MediaTypeConstants.Audio;
-                var one = TestItems.Track("Big Album", 1, 1, artist: "Same Artist");
-                var two = TestItems.Track("Big Album", 1, 2, artist: "Same Artist");
-                var other = TestItems.Track("Small Album", 1, 1, artist: "Same Artist");
-                keep = [one, two];
-                pool = [one, other, two];
-                break;
-            }
+                return (MediaTypeConstants.Audio,
+                    TestItems.Track("Big Album", 1, 1, artist: "Same Artist"),
+                    TestItems.Track("Big Album", 1, 2, artist: "Same Artist"),
+                    TestItems.Track("Small Album", 1, 1, artist: "Same Artist"));
 
             case "SeriesName":
             {
-                mediaType = MediaTypeConstants.Episode;
                 var bigShow = TestItems.Show("Big Show");
                 var smallShow = TestItems.Show("Small Show");
-                var one = TestItems.Ep(bigShow.Name, 1, 1, show: bigShow);
-                var two = TestItems.Ep(bigShow.Name, 1, 2, show: bigShow);
-                var other = TestItems.Ep(smallShow.Name, 1, 1, show: smallShow);
-                keep = [one, two];
-                pool = [one, other, two];
-                break;
+                return (MediaTypeConstants.Episode,
+                    TestItems.Ep(bigShow.Name, 1, 1, show: bigShow),
+                    TestItems.Ep(bigShow.Name, 1, 2, show: bigShow),
+                    TestItems.Ep(smallShow.Name, 1, 1, show: smallShow));
             }
 
             case "Genres":
-            {
-                mediaType = MediaTypeConstants.Movie;
-                var one = TestItems.Mov("One", genres: ["Big Genre"]);
-                var two = TestItems.Mov("Two", genres: ["Big Genre"]);
-                var other = TestItems.Mov("Other", genres: ["Small Genre"]);
-                keep = [one, two];
-                pool = [one, other, two];
-                break;
-            }
+                return (MediaTypeConstants.Movie,
+                    TestItems.Mov("One", genres: ["Big Genre"]),
+                    TestItems.Mov("Two", genres: ["Big Genre"]),
+                    TestItems.Mov("Other", genres: ["Small Genre"]));
 
             case "Studios":
-            {
-                mediaType = MediaTypeConstants.Movie;
-                var one = TestItems.Mov("One", studios: ["Big Studio"]);
-                var two = TestItems.Mov("Two", studios: ["Big Studio"]);
-                var other = TestItems.Mov("Other", studios: ["Small Studio"]);
-                keep = [one, two];
-                pool = [one, other, two];
-                break;
-            }
+                return (MediaTypeConstants.Movie,
+                    TestItems.Mov("One", studios: ["Big Studio"]),
+                    TestItems.Mov("Two", studios: ["Big Studio"]),
+                    TestItems.Mov("Other", studios: ["Small Studio"]));
 
             default:
-            {
-                mediaType = MediaTypeConstants.Movie;
-                var one = Tagged("One", "Big Tag");
-                var two = Tagged("Two", "Big Tag");
-                var other = Tagged("Other", "Small Tag");
-                keep = [one, two];
-                pool = [one, other, two];
-                break;
-            }
+                return (MediaTypeConstants.Movie, Tagged("One", "Big Tag"), Tagged("Two", "Big Tag"), Tagged("Other", "Small Tag"));
         }
-
-        var result = Filter(MakeList(groupBy, minimumItems: 2, mediaType: mediaType), pool);
-
-        Assert.Equal(keep.Select(i => i.Id).Order(), result.Order());
     }
 
     [Theory]
@@ -244,7 +208,7 @@ public class RandomGroupSelectionTests
         var bigTwo = TestItems.Mov(bigGenre + " Two", genres: [bigGenre]);
         var smallOne = TestItems.Mov(smallGenre + " One", genres: [smallGenre]);
 
-        var result = Filter(MakeList("Genres", minimumItems: 3), smallOne, bigOne, crossover, bigTwo);
+        var result = TestItems.Filter(MakeList("Genres", minimumItems: 3), smallOne, bigOne, crossover, bigTwo);
 
         Assert.Equal(IdsByName(bigOne, bigTwo, crossover), result);
     }
@@ -257,7 +221,7 @@ public class RandomGroupSelectionTests
         var studioCut = Tagged("Studio Cut", "Live");
         var concert = Tagged("Concert", " live ");
 
-        var result = Filter(MakeList("Tags", minimumItems: 2), studioCut, concert);
+        var result = TestItems.Filter(MakeList("Tags", minimumItems: 2), studioCut, concert);
 
         Assert.Equal(IdsByName(concert, studioCut), result);
     }
@@ -269,7 +233,7 @@ public class RandomGroupSelectionTests
         // would let it clear Minimum Items 2 on its own.
         var doubled = Tagged("Doubled", "Live", "LIVE");
 
-        Assert.Empty(Filter(MakeList("Tags", minimumItems: 2), doubled));
+        Assert.Empty(TestItems.Filter(MakeList("Tags", minimumItems: 2), doubled));
     }
 
     [Fact]
@@ -281,7 +245,7 @@ public class RandomGroupSelectionTests
         var two = TestItems.Mov("Two", studios: ["Big Studio"]);
         var noStudio = TestItems.Mov("Indie");
 
-        var result = Filter(MakeList("Studios"), one, noStudio, two);
+        var result = TestItems.Filter(MakeList("Studios"), one, noStudio, two);
 
         Assert.Equal(IdsByName(one, two), result);
     }
@@ -291,7 +255,7 @@ public class RandomGroupSelectionTests
     {
         // Every group is below Minimum Items: the list is empty rather than falling back to the
         // ungrouped matches.
-        var result = Filter(
+        var result = TestItems.Filter(
             MakeList("Genres", minimumItems: 5),
             TestItems.Mov("Commando", genres: ["Action"]),
             TestItems.Mov("Twins", genres: ["Comedy"]));
@@ -304,7 +268,7 @@ public class RandomGroupSelectionTests
     {
         // Drama holds two items, but one of them fails the rule. Grouping runs on the matches only, so
         // Drama has one item and nothing clears Minimum Items 2.
-        var result = Filter(
+        var result = TestItems.Filter(
             MakeList("Genres", minimumItems: 2),
             TestItems.Mov("Rain Man", genres: ["Drama"]),
             TestItems.Mov("Bootleg Drama", genres: ["Drama"]),
@@ -328,7 +292,7 @@ public class RandomGroupSelectionTests
         var rambo = TestItems.Mov("Rambo", genres: ["Action"]);
         var twins = TestItems.Mov("Twins", genres: ["Comedy"]);
 
-        var result = Filter(
+        var result = TestItems.Filter(
             MakeList("Genres", minimumItems: 3, maxItems: 2, orderName: "Name Descending"),
             commando, twins, predator, rambo);
 
@@ -351,7 +315,7 @@ public class RandomGroupSelectionTests
         var twins = TestItems.Mov("Twins", genres: ["Comedy"]);
         var noGenre = TestItems.Mov("Untitled");
 
-        var result = Filter(MakeList(groupBy, minimumItems: 5, enabled: enabled), twins, noGenre, commando);
+        var result = TestItems.Filter(MakeList(groupBy, minimumItems: 5, enabled: enabled), twins, noGenre, commando);
 
         Assert.Equal(IdsByName(commando, twins, noGenre), result);
     }

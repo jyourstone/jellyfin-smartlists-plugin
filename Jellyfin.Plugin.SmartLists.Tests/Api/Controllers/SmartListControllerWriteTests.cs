@@ -53,15 +53,15 @@ public sealed class SmartListControllerWriteTests : IDisposable
         body.UserPlaylists =
         [
             new() { UserId = a.Id.ToString("D").ToUpperInvariant() },
-            Mapping(b),
-            Mapping(a),
+            ControllerHarness.Mapping(b),
+            ControllerHarness.Mapping(a),
         ];
 
         var created = Assert.IsType<CreatedAtActionResult>((await _controller.CreateSmartList(body)).Result);
 
         var id = Assert.IsAssignableFrom<SmartListDto>(created.Value).Id!;
-        var stored = await StoredPlaylistAsync(id);
-        Assert.Equal(new string?[] { N(a), N(b) }, UserIds(stored));
+        var stored = await _h.StoredPlaylistAsync(id);
+        Assert.Equal(new string?[] { Extraction.Key(a), Extraction.Key(b) }, ControllerHarness.UserIds(stored));
         Assert.False(stored.Public, "A playlist for several users must be private");
         var queued = Assert.Single(_h.QueuedRefreshes());
         Assert.Equal((id, SmartListType.Playlist, RefreshOperationType.Create), (queued.ListId, queued.ListType, queued.OperationType));
@@ -74,13 +74,13 @@ public sealed class SmartListControllerWriteTests : IDisposable
         var b = _h.AddUser("b");
         var body = Playlist("Everyone");
         body.AllUsers = true;
-        body.UserPlaylists = [Mapping(a)];
+        body.UserPlaylists = [ControllerHarness.Mapping(a)];
 
         var created = Assert.IsType<CreatedAtActionResult>((await _controller.CreateSmartList(body)).Result);
 
-        var stored = await StoredPlaylistAsync(Assert.IsAssignableFrom<SmartListDto>(created.Value).Id!);
+        var stored = await _h.StoredPlaylistAsync(Assert.IsAssignableFrom<SmartListDto>(created.Value).Id!);
         Assert.True(stored.AllUsers);
-        Assert.Equal(new string?[] { N(_admin), N(a), N(b) }.Order(), UserIds(stored).Order());
+        Assert.Equal(new string?[] { Extraction.Key(_admin), Extraction.Key(a), Extraction.Key(b) }.Order(), ControllerHarness.UserIds(stored).Order());
     }
 
     [Theory]
@@ -104,7 +104,7 @@ public sealed class SmartListControllerWriteTests : IDisposable
     {
         var disabled = Playlist("Off");
         disabled.Enabled = false;
-        disabled.UserPlaylists = [Mapping(_admin)];
+        disabled.UserPlaylists = [ControllerHarness.Mapping(_admin)];
         var deferred = Collection("Images first");
 
         Assert.IsType<CreatedAtActionResult>((await _controller.CreateSmartList(disabled)).Result);
@@ -126,8 +126,8 @@ public sealed class SmartListControllerWriteTests : IDisposable
         var namedId = CreatedId(await _controller.CreateSmartList(named));
         var unnamedId = CreatedId(await _controller.CreateSmartList(unnamed));
 
-        Assert.Equal(N(other), (await StoredCollectionAsync(namedId)).UserId);
-        Assert.Equal(N(_admin), (await StoredCollectionAsync(unnamedId)).UserId);
+        Assert.Equal(Extraction.Key(other), (await StoredCollectionAsync(namedId)).UserId);
+        Assert.Equal(Extraction.Key(_admin), (await StoredCollectionAsync(unnamedId)).UserId);
         Assert.Equal(
             new[] { (namedId, SmartListType.Collection), (unnamedId, SmartListType.Collection) }.Order(),
             _h.QueuedRefreshes().Select(q => (q.ListId, q.ListType)).Order());
@@ -154,21 +154,21 @@ public sealed class SmartListControllerWriteTests : IDisposable
         var jellyfinId = Guid.NewGuid().ToString("N");
         var playlist = await _h.SeedPlaylistAsync(a, p =>
         {
-            p.UserPlaylists = [Mapping(a, jellyfinId)];
+            p.UserPlaylists = [ControllerHarness.Mapping(a, jellyfinId)];
             p.DateCreated = created;
             p.ItemCount = 12;
         });
         await _h.SeedImageAsync(playlist.Id!, "Primary");
         var imagesBefore = await StoredImagesAsync(playlist.Id!);
         var body = Playlist("Renamed", playlist.Id);
-        body.UserPlaylists = [Mapping(a)];
+        body.UserPlaylists = [ControllerHarness.Mapping(a)];
         body.ExpressionSets = [new ExpressionSet { Expressions = [new Expression("Genres", "Contains", "Drama")] }];
         body.DateCreated = DateTime.UtcNow;
         body.CustomImages = new Dictionary<string, string> { ["Backdrop"] = "backdrop.png" };
 
         Assert.IsType<OkObjectResult>((await _controller.UpdateSmartList(playlist.Id!, body)).Result);
 
-        var stored = await StoredPlaylistAsync(playlist.Id!);
+        var stored = await _h.StoredPlaylistAsync(playlist.Id!);
         Assert.Equal("Renamed", stored.Name);
         Assert.Equal("Drama", Assert.Single(Assert.Single(stored.ExpressionSets).Expressions!).TargetValue);
         Assert.Equal(jellyfinId, Assert.Single(stored.UserPlaylists!).JellyfinPlaylistId);
@@ -186,14 +186,14 @@ public sealed class SmartListControllerWriteTests : IDisposable
         var staying = _h.AddUser("staying");
         var joining = _h.AddUser("joining");
         var stayingId = Guid.NewGuid().ToString("N");
-        var playlist = await _h.SeedPlaylistAsync(leaving, p => p.UserPlaylists = [Mapping(leaving), Mapping(staying, stayingId)]);
+        var playlist = await _h.SeedPlaylistAsync(leaving, p => p.UserPlaylists = [ControllerHarness.Mapping(leaving), ControllerHarness.Mapping(staying, stayingId)]);
         var body = Playlist(playlist.Name, playlist.Id);
-        body.UserPlaylists = [Mapping(staying), Mapping(joining), new() { UserId = joining.Id.ToString("D") }];
+        body.UserPlaylists = [ControllerHarness.Mapping(staying), ControllerHarness.Mapping(joining), new() { UserId = joining.Id.ToString("D") }];
 
         Assert.IsType<OkObjectResult>((await _controller.UpdateSmartList(playlist.Id!, body)).Result);
 
-        var stored = await StoredPlaylistAsync(playlist.Id!);
-        Assert.Equal(new (string?, string?)[] { (N(staying), stayingId), (N(joining), null) }, Mappings(stored));
+        var stored = await _h.StoredPlaylistAsync(playlist.Id!);
+        Assert.Equal(new (string?, string?)[] { (Extraction.Key(staying), stayingId), (Extraction.Key(joining), null) }, ControllerHarness.Mappings(stored));
         Assert.Equal(playlist.Id, Assert.Single(_h.QueuedRefreshes()).ListId);
     }
 
@@ -203,11 +203,11 @@ public sealed class SmartListControllerWriteTests : IDisposable
         var a = _h.AddUser("a");
         var b = _h.AddUser("b");
         var bId = Guid.NewGuid().ToString("N");
-        var playlist = await _h.SeedPlaylistAsync(a, p => p.UserPlaylists = [Mapping(a), Mapping(b, bId)]);
+        var playlist = await _h.SeedPlaylistAsync(a, p => p.UserPlaylists = [ControllerHarness.Mapping(a), ControllerHarness.Mapping(b, bId)]);
 
         Assert.IsType<OkObjectResult>((await _controller.UpdateSmartList(playlist.Id!, Playlist("Renamed", playlist.Id))).Result);
 
-        Assert.Equal(new (string?, string?)[] { (N(a), null), (N(b), bId) }, Mappings(await StoredPlaylistAsync(playlist.Id!)));
+        Assert.Equal(new (string?, string?)[] { (Extraction.Key(a), null), (Extraction.Key(b), bId) }, ControllerHarness.Mappings(await _h.StoredPlaylistAsync(playlist.Id!)));
     }
 
     [Fact]
@@ -216,15 +216,15 @@ public sealed class SmartListControllerWriteTests : IDisposable
         var a = _h.AddUser("a");
         var b = _h.AddUser("b");
         var aId = Guid.NewGuid().ToString("N");
-        var playlist = await _h.SeedPlaylistAsync(a, p => p.UserPlaylists = [Mapping(a, aId)]);
+        var playlist = await _h.SeedPlaylistAsync(a, p => p.UserPlaylists = [ControllerHarness.Mapping(a, aId)]);
         var body = Playlist(playlist.Name, playlist.Id);
         body.AllUsers = true;
 
         Assert.IsType<OkObjectResult>((await _controller.UpdateSmartList(playlist.Id!, body)).Result);
 
-        var stored = await StoredPlaylistAsync(playlist.Id!);
+        var stored = await _h.StoredPlaylistAsync(playlist.Id!);
         Assert.True(stored.AllUsers);
-        Assert.Equal(new (string?, string?)[] { (N(_admin), null), (N(a), aId), (N(b), null) }.Order(), Mappings(stored).Order());
+        Assert.Equal(new (string?, string?)[] { (Extraction.Key(_admin), null), (Extraction.Key(a), aId), (Extraction.Key(b), null) }.Order(), ControllerHarness.Mappings(stored).Order());
     }
 
     [Fact]
@@ -235,16 +235,16 @@ public sealed class SmartListControllerWriteTests : IDisposable
         var playlist = await _h.SeedPlaylistAsync(a, p =>
         {
             p.AllUsers = true;
-            p.UserPlaylists = [Mapping(_admin), Mapping(a), Mapping(b)];
+            p.UserPlaylists = [ControllerHarness.Mapping(_admin), ControllerHarness.Mapping(a), ControllerHarness.Mapping(b)];
         });
         var body = Playlist(playlist.Name, playlist.Id);
-        body.UserPlaylists = [Mapping(b)];
+        body.UserPlaylists = [ControllerHarness.Mapping(b)];
 
         Assert.IsType<OkObjectResult>((await _controller.UpdateSmartList(playlist.Id!, body)).Result);
 
-        var stored = await StoredPlaylistAsync(playlist.Id!);
+        var stored = await _h.StoredPlaylistAsync(playlist.Id!);
         Assert.False(stored.AllUsers);
-        Assert.Equal(new string?[] { N(b) }, UserIds(stored));
+        Assert.Equal(new string?[] { Extraction.Key(b) }, ControllerHarness.UserIds(stored));
     }
 
     [Fact]
@@ -253,7 +253,7 @@ public sealed class SmartListControllerWriteTests : IDisposable
         var playlist = await _h.SeedPlaylistAsync(_admin);
         var before = _h.FolderSnapshot(playlist.Id!);
         var body = Playlist("Renamed", playlist.Id);
-        body.UserPlaylists = [Mapping(_admin), new() { UserId = "not-a-guid" }];
+        body.UserPlaylists = [ControllerHarness.Mapping(_admin), new() { UserId = "not-a-guid" }];
 
         Assert.IsType<BadRequestObjectResult>((await _controller.UpdateSmartList(playlist.Id!, body)).Result);
 
@@ -274,7 +274,7 @@ public sealed class SmartListControllerWriteTests : IDisposable
         Assert.IsType<OkObjectResult>((await _controller.UpdateSmartList(playlist.Id!, playlistBody)).Result);
         Assert.IsType<OkObjectResult>((await _controller.UpdateSmartList(collection.Id!, collectionBody)).Result);
 
-        Assert.False((await StoredPlaylistAsync(playlist.Id!)).Enabled);
+        Assert.False((await _h.StoredPlaylistAsync(playlist.Id!)).Enabled);
         Assert.False((await StoredCollectionAsync(collection.Id!)).Enabled);
         Assert.Empty(_h.QueuedRefreshes());
     }
@@ -289,7 +289,7 @@ public sealed class SmartListControllerWriteTests : IDisposable
 
         var stored = await StoredCollectionAsync(collection.Id!);
         Assert.Equal("Renamed", stored.Name);
-        Assert.Equal(N(owner), stored.UserId);
+        Assert.Equal(Extraction.Key(owner), stored.UserId);
         Assert.Equal(collection.Id, Assert.Single(_h.QueuedRefreshes()).ListId);
     }
 
@@ -373,7 +373,7 @@ public sealed class SmartListControllerWriteTests : IDisposable
         await _h.SeedImageAsync(playlist.Id!, "Primary");
         await _h.SeedImageAsync(playlist.Id!, "Backdrop");
         var imagesBefore = await StoredImagesAsync(playlist.Id!);
-        var imageFilesBefore = ImageFiles(playlist.Id!);
+        var imageFilesBefore = _h.ImageFiles(playlist.Id!);
 
         var result = Assert.IsType<OkObjectResult>((await _controller.UpdateSmartList(playlist.Id!, Collection("Converted", playlist.Id))).Result);
 
@@ -382,7 +382,7 @@ public sealed class SmartListControllerWriteTests : IDisposable
         Assert.Equal("Converted", stored.Name);
         Assert.Equal(created, stored.DateCreated);
         Assert.Equal(imagesBefore, stored.CustomImages!.OrderBy(i => i.Key).ToList());
-        Assert.Equal(imageFilesBefore, ImageFiles(playlist.Id!));
+        Assert.Equal(imageFilesBefore, _h.ImageFiles(playlist.Id!));
         Assert.Equal(playlist.Id, Assert.IsType<SmartCollectionDto>(result.Value).Id);
         var queued = Assert.Single(_h.QueuedRefreshes());
         Assert.Equal((playlist.Id, SmartListType.Collection), (queued.ListId, queued.ListType));
@@ -396,11 +396,11 @@ public sealed class SmartListControllerWriteTests : IDisposable
         var first = _h.AddUser("first");
         var second = _h.AddUser("second");
         var playlist = await _h.SeedPlaylistAsync(first, p =>
-            p.UserPlaylists = [Mapping(first), Mapping(callerIsMember ? _admin : second)]);
+            p.UserPlaylists = [ControllerHarness.Mapping(first), ControllerHarness.Mapping(callerIsMember ? _admin : second)]);
 
         Assert.IsType<OkObjectResult>((await _controller.UpdateSmartList(playlist.Id!, Collection(playlist.Name, playlist.Id))).Result);
 
-        Assert.Equal(N(callerIsMember ? _admin : first), (await StoredCollectionAsync(playlist.Id!)).UserId);
+        Assert.Equal(Extraction.Key(callerIsMember ? _admin : first), (await StoredCollectionAsync(playlist.Id!)).UserId);
     }
 
     [Fact]
@@ -440,17 +440,17 @@ public sealed class SmartListControllerWriteTests : IDisposable
         var collection = await _h.SeedCollectionAsync(owner, c => c.DateCreated = created);
         await _h.SeedImageAsync(collection.Id!, "Primary");
         var imagesBefore = await StoredImagesAsync(collection.Id!);
-        var imageFilesBefore = ImageFiles(collection.Id!);
+        var imageFilesBefore = _h.ImageFiles(collection.Id!);
 
         Assert.IsType<OkObjectResult>((await _controller.UpdateSmartList(collection.Id!, Playlist("Converted", collection.Id))).Result);
 
         Assert.Null(await _h.Collections.GetByIdAsync(Guid.Parse(collection.Id!)));
-        var stored = await StoredPlaylistAsync(collection.Id!);
-        Assert.Equal(new string?[] { N(owner) }, UserIds(stored));
+        var stored = await _h.StoredPlaylistAsync(collection.Id!);
+        Assert.Equal(new string?[] { Extraction.Key(owner) }, ControllerHarness.UserIds(stored));
         Assert.False(stored.AllUsers);
         Assert.Equal(created, stored.DateCreated);
         Assert.Equal(imagesBefore, stored.CustomImages!.OrderBy(i => i.Key).ToList());
-        Assert.Equal(imageFilesBefore, ImageFiles(collection.Id!));
+        Assert.Equal(imageFilesBefore, _h.ImageFiles(collection.Id!));
         var queued = Assert.Single(_h.QueuedRefreshes());
         Assert.Equal((collection.Id, SmartListType.Playlist), (queued.ListId, queued.ListType));
     }
@@ -462,11 +462,11 @@ public sealed class SmartListControllerWriteTests : IDisposable
         var b = _h.AddUser("b");
         var collection = await _h.SeedCollectionAsync(_admin);
         var body = Playlist(collection.Name, collection.Id);
-        body.UserPlaylists = [Mapping(a), Mapping(b), Mapping(a)];
+        body.UserPlaylists = [ControllerHarness.Mapping(a), ControllerHarness.Mapping(b), ControllerHarness.Mapping(a)];
 
         Assert.IsType<OkObjectResult>((await _controller.UpdateSmartList(collection.Id!, body)).Result);
 
-        Assert.Equal(new string?[] { N(a), N(b) }, UserIds(await StoredPlaylistAsync(collection.Id!)));
+        Assert.Equal(new string?[] { Extraction.Key(a), Extraction.Key(b) }, ControllerHarness.UserIds(await _h.StoredPlaylistAsync(collection.Id!)));
     }
 
     // ----- Helpers -----
@@ -477,23 +477,10 @@ public sealed class SmartListControllerWriteTests : IDisposable
     private static SmartCollectionDto Collection(string name, string? id = null)
         => new() { Id = id, Name = name, MediaTypes = [MediaTypes.Movie] };
 
-    private static SmartPlaylistDto.UserPlaylistMapping Mapping(User user, string? jellyfinPlaylistId = null)
-        => new() { UserId = user.Id.ToString("N"), JellyfinPlaylistId = jellyfinPlaylistId };
-
-    private static string N(User user) => user.Id.ToString("N");
-
-    private static string?[] UserIds(SmartPlaylistDto playlist) => [.. playlist.UserPlaylists!.Select(m => m.UserId)];
-
-    private static (string?, string?)[] Mappings(SmartPlaylistDto playlist)
-        => [.. playlist.UserPlaylists!.Select(m => (m.UserId, m.JellyfinPlaylistId))];
-
     private static string CreatedId(ActionResult<SmartListDto> result)
         => Assert.IsAssignableFrom<SmartListDto>(Assert.IsType<CreatedAtActionResult>(result.Result).Value).Id!;
 
     private static string? Detail(ObjectResult result) => (result.Value as ProblemDetails)?.Detail ?? result.Value as string;
-
-    private async Task<SmartPlaylistDto> StoredPlaylistAsync(string id)
-        => await _h.Playlists.GetByIdAsync(Guid.Parse(id)) ?? throw new InvalidOperationException($"No playlist {id} is stored");
 
     private async Task<SmartCollectionDto> StoredCollectionAsync(string id)
         => await _h.Collections.GetByIdAsync(Guid.Parse(id)) ?? throw new InvalidOperationException($"No collection {id} is stored");
@@ -505,8 +492,4 @@ public sealed class SmartListControllerWriteTests : IDisposable
     /// <summary>The custom images the stored list records, in a stable order.</summary>
     private async Task<List<KeyValuePair<string, string>>> StoredImagesAsync(string id)
         => [.. (await StoredAsync(id)).CustomImages!.OrderBy(i => i.Key)];
-
-    /// <summary>The list folder's files other than its config, with their content.</summary>
-    private string[] ImageFiles(string id)
-        => [.. _h.FolderSnapshot(id).Split('\n').Where(line => !line.StartsWith("config.json=", StringComparison.Ordinal))];
 }

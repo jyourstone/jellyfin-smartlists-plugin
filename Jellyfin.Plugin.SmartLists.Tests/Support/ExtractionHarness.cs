@@ -96,15 +96,13 @@ internal static class TestUserData
 
 /// <summary>
 /// An <see cref="IUserDataManager"/> that answers <c>GetUserData(User, BaseItem)</c> from <see cref="Rows"/>
-/// (null for an item/user with no row) and counts the calls. Needed where production reads the manager
+/// (null for an item/user with no row). Needed where production reads the manager
 /// directly instead of through the refresh cache - the next-unwatched calculation does. Every other
 /// member throws, as in the other fakes.
 /// </summary>
 public class DictionaryUserDataManager : DispatchProxy
 {
     public ConcurrentDictionary<(Guid ItemId, Guid UserId), UserItemData> Rows { get; } = new();
-
-    public int GetUserDataCalls;
 
     public static IUserDataManager Create(out DictionaryUserDataManager rows)
     {
@@ -123,7 +121,6 @@ public class DictionaryUserDataManager : DispatchProxy
     {
         if (targetMethod?.Name == "GetUserData" && args is [User user, BaseItem item])
         {
-            Interlocked.Increment(ref GetUserDataCalls);
             return Rows.TryGetValue((item.Id, user.Id), out var row) ? row : null;
         }
 

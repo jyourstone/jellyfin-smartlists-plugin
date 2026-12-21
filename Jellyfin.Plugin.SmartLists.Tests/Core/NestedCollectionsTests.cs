@@ -35,8 +35,7 @@ public class NestedCollectionsTests
     /// <summary>A BoxSet registered so other collections can link it as a child.</summary>
     private static BoxSet Box(string name)
     {
-        var box = new BoxSet { Id = Guid.NewGuid(), Name = name };
-        box.SortName = name;
+        var box = TestItems.Box(name);
         TestLibraryManager.LinkedItems[box.Id] = box;
         return box;
     }
@@ -79,9 +78,6 @@ public class NestedCollectionsTests
             Order = order,
         });
 
-    private static Guid[] Filter(SmartList list, RefreshQueueService.RefreshCache cache, params BaseItem[] pool)
-        => [.. list.FilterPlaylistItems(pool, BaseItem.LibraryManager, TestItems.User, cache)];
-
     // ---------------------------------------------------------------------------------------
     // Depth
     // ---------------------------------------------------------------------------------------
@@ -104,7 +100,7 @@ public class NestedCollectionsTests
         Link(two, three);
 
         var cache = CacheWith(saga, one, two, three);
-        var result = Filter(MakeList(depth), cache, saga, one, two, three);
+        var result = TestItems.Filter(MakeList(depth), cache, saga, one, two, three);
 
         var names = new Dictionary<Guid, string> { [saga.Id] = saga.Name, [one.Id] = one.Name, [two.Id] = two.Name, [three.Id] = three.Name };
         Assert.Equal(expectedNames, result.Select(id => names[id]));
@@ -125,7 +121,7 @@ public class NestedCollectionsTests
         var movie = TestItems.Mov("Loose Movie");
         Link(saga, movie, visible, unseen);
 
-        var result = Filter(MakeList(depth: 1), CacheWith(saga, visible), saga);
+        var result = TestItems.Filter(MakeList(depth: 1), CacheWith(saga, visible), saga);
 
         Assert.Equal([saga.Id, visible.Id], result);
     }
@@ -145,7 +141,7 @@ public class NestedCollectionsTests
         var list = MakeList(depth: 10);
         list.TrackRuleGroups = trackRuleGroups;
 
-        var result = Filter(list, CacheWith(saga, inner), saga);
+        var result = TestItems.Filter(list, CacheWith(saga, inner), saga);
 
         Assert.Equal([inner.Id, saga.Id], result);
     }
@@ -161,7 +157,7 @@ public class NestedCollectionsTests
         Link(sagaOne, sagaTwo, shared);
         Link(sagaTwo, shared);
 
-        var result = Filter(MakeList(depth: 2), CacheWith(sagaOne, sagaTwo, shared), sagaOne, sagaTwo, shared);
+        var result = TestItems.Filter(MakeList(depth: 2), CacheWith(sagaOne, sagaTwo, shared), sagaOne, sagaTwo, shared);
 
         Assert.Equal([sagaOne.Id, sagaTwo.Id, shared.Id], result);
     }
@@ -176,7 +172,7 @@ public class NestedCollectionsTests
         var other = Box("Other Box");
         Link(saga, own, other);
 
-        var result = Filter(MakeList(depth: 1, ownCollectionId: own.Id.ToString()), CacheWith(saga, own, other), saga);
+        var result = TestItems.Filter(MakeList(depth: 1, ownCollectionId: own.Id.ToString()), CacheWith(saga, own, other), saga);
 
         Assert.Equal([other.Id, saga.Id], result);
     }
@@ -211,7 +207,7 @@ public class NestedCollectionsTests
             order: order,
             extraSets: [new ExpressionSet { Expressions = [NameRule("Equal", "Alpha Saga", null)] }]);
 
-        var result = Filter(list, CacheWith(zeta, yankee, alpha, bravo), alpha, zeta);
+        var result = TestItems.Filter(list, CacheWith(zeta, yankee, alpha, bravo), alpha, zeta);
 
         Assert.Equal([yankee.Id, zeta.Id, alpha.Id, bravo.Id], result);
     }
@@ -230,7 +226,7 @@ public class NestedCollectionsTests
 
         var list = MakeList(depth: 1, order: new OrderDto { Name = "Name Descending" });
 
-        var result = Filter(list, CacheWith(sagaA, sagaB, zulu, mike), sagaA, sagaB);
+        var result = TestItems.Filter(list, CacheWith(sagaA, sagaB, zulu, mike), sagaA, sagaB);
 
         Assert.Equal([zulu.Id, sagaB.Id, sagaA.Id, mike.Id], result);
     }

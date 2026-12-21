@@ -390,13 +390,13 @@ public sealed class CleanupTaskTests : IDisposable
 
     // ---- Builders ----------------------------------------------------------------------------------------
 
-    private static SmartPlaylistDto Playlist(bool enabled = true, Guid[]? users = null) => new()
+    private static SmartPlaylistDto Playlist(Guid[] users, bool enabled = true) => new()
     {
         Id = Guid.NewGuid().ToString(),
         Name = "Playlist",
         Enabled = enabled,
         MediaTypes = [MediaTypes.Movie],
-        UserPlaylists = [.. (users ?? []).Select(u => new SmartPlaylistDto.UserPlaylistMapping { UserId = u.ToString("N") })],
+        UserPlaylists = [.. users.Select(u => new SmartPlaylistDto.UserPlaylistMapping { UserId = u.ToString("N") })],
     };
 
     private static SmartCollectionDto Collection(string name, bool enabled = true) => new()

@@ -113,7 +113,7 @@ public class RefreshStatusServiceTests
         operation.UpdateProgress(0, 10);
         Assert.Null(operation.EstimatedTimeRemaining);
 
-        Thread.Sleep(2);
+        Assert.True(SpinWait.SpinUntil(() => operation.ElapsedTime >= TimeSpan.FromMilliseconds(1), TimeSpan.FromSeconds(5)), "stopwatch did not advance");
         operation.UpdateProgress(5, 10);
         Assert.NotNull(operation.EstimatedTimeRemaining);
         Assert.True(operation.EstimatedTimeRemaining > TimeSpan.Zero);
@@ -234,6 +234,7 @@ public class RefreshStatusServiceTests
     private void SpinUntilTimeHasPassed(string id)
     {
         var start = _status.GetElapsedTime(id);
-        SpinWait.SpinUntil(() => _status.GetElapsedTime(id) > start && _status.GetElapsedTime(id) > TimeSpan.Zero);
+        Assert.NotNull(start);
+        Assert.True(SpinWait.SpinUntil(() => _status.GetElapsedTime(id) > start && _status.GetElapsedTime(id) > TimeSpan.Zero, TimeSpan.FromSeconds(5)), "stopwatch did not advance");
     }
 }

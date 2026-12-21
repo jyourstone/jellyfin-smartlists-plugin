@@ -1,4 +1,3 @@
-using Jellyfin.Plugin.SmartLists.Core;
 using Jellyfin.Plugin.SmartLists.Core.Orders;
 using Jellyfin.Plugin.SmartLists.Services.Shared;
 using Jellyfin.Plugin.SmartLists.Tests.Support;
@@ -13,15 +12,6 @@ namespace Jellyfin.Plugin.SmartLists.Tests.Core.Orders;
 /// </summary>
 public class ExternalListOrderTests
 {
-    private static string[] SortBothWays(Order order, RefreshQueueService.RefreshCache? cache, params BaseItem[] items)
-    {
-        var single = TestItems.Names(order.OrderBy(items, TestItems.User, null, null, cache));
-        var multi = TestItems.Names(SmartList.ApplySortingCore([.. items], [order], TestItems.User, null, null, cache ?? new RefreshQueueService.RefreshCache()));
-
-        Assert.Equal(single, multi);
-        return single;
-    }
-
     private static (BaseItem[] Items, RefreshQueueService.RefreshCache Cache) Fixture()
     {
         var third = TestItems.Mov("third");
@@ -40,7 +30,7 @@ public class ExternalListOrderTests
     {
         var (items, cache) = Fixture();
 
-        Assert.Equal(["first", "second", "third", "not listed"], SortBothWays(new ExternalListOrder(), cache, items));
+        Assert.Equal(["first", "second", "third", "not listed"], TestItems.SortBothWays(new ExternalListOrder(), cache, items));
     }
 
     [Fact]
@@ -48,7 +38,7 @@ public class ExternalListOrderTests
     {
         var (items, cache) = Fixture();
 
-        Assert.Equal(["third", "second", "first", "not listed"], SortBothWays(new ExternalListOrderDesc(), cache, items));
+        Assert.Equal(["third", "second", "first", "not listed"], TestItems.SortBothWays(new ExternalListOrderDesc(), cache, items));
     }
 
     /// <summary>Without fetched positions nothing is listed, so both directions keep the input order.</summary>
@@ -59,7 +49,7 @@ public class ExternalListOrderTests
     {
         Order order = descending ? new ExternalListOrderDesc() : new ExternalListOrder();
 
-        Assert.Equal(["b", "a"], SortBothWays(order, null, TestItems.Mov("b"), TestItems.Mov("a")));
+        Assert.Equal(["b", "a"], TestItems.SortBothWays(order, cache: null, TestItems.Mov("b"), TestItems.Mov("a")));
         Assert.Equal(["b", "a"], TestItems.Names(order.OrderBy([TestItems.Mov("b"), TestItems.Mov("a")])));
     }
 }

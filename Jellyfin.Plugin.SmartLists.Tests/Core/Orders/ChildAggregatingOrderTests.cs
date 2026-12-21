@@ -1,4 +1,3 @@
-using Jellyfin.Plugin.SmartLists.Core;
 using Jellyfin.Plugin.SmartLists.Core.Orders;
 using Jellyfin.Plugin.SmartLists.Services.Shared;
 using Jellyfin.Plugin.SmartLists.Tests.Support;
@@ -19,8 +18,8 @@ public class ChildAggregatingOrderTests
 {
     private static BoxSet Box(string name, int? year = null)
     {
-        var box = new BoxSet { Id = Guid.NewGuid(), Name = name, ProductionYear = year };
-        box.SortName = name;
+        var box = TestItems.Box(name);
+        box.ProductionYear = year;
         return box;
     }
 
@@ -55,16 +54,6 @@ public class ChildAggregatingOrderTests
         return cache;
     }
 
-    /// <summary>Sorts through both paths, asserts they agree, and returns the names.</summary>
-    private static string[] SortBothWays(Order order, RefreshQueueService.RefreshCache cache, params BaseItem[] items)
-    {
-        var single = TestItems.Names(order.OrderBy(items, TestItems.User, null, null, cache));
-        var multi = TestItems.Names(SmartList.ApplySortingCore([.. items], [order], TestItems.User, null, null, cache));
-
-        Assert.Equal(single, multi);
-        return single;
-    }
-
     // ---------------------------------------------------------------------------------------
     // Aggregation per field and direction
     // ---------------------------------------------------------------------------------------
@@ -88,7 +77,7 @@ public class ChildAggregatingOrderTests
 
         var order = new ChildAggregatingOrder(inner, descending, "ProductionYear", recursionDepth: 1);
 
-        Assert.Equal(expected, SortBothWays(order, cache, newer, standalone, older));
+        Assert.Equal(expected, TestItems.SortBothWays(order, cache, newer, standalone, older));
     }
 
     [Theory]
@@ -137,7 +126,7 @@ public class ChildAggregatingOrderTests
 
         var order = new ChildAggregatingOrder(new ReleaseDateOrder(), false, "ReleaseDate", 1);
 
-        Assert.Equal(["Trilogy", "Standalone"], SortBothWays(order, cache, standalone, box));
+        Assert.Equal(["Trilogy", "Standalone"], TestItems.SortBothWays(order, cache, standalone, box));
         Assert.Equal(
             new ComparableTuple4<long, int, int, int>(new DateTime(1999, 3, 31).Ticks, 1, 0, 0),
             order.GetSortKey(box, TestItems.User, null, null, null, cache));

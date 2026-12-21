@@ -2,7 +2,6 @@ using Jellyfin.Data.Enums;
 using Jellyfin.Plugin.SmartLists.Core;
 using Jellyfin.Plugin.SmartLists.Core.Models;
 using Jellyfin.Plugin.SmartLists.Core.QueryEngine;
-using Jellyfin.Plugin.SmartLists.Services.Shared;
 using Jellyfin.Plugin.SmartLists.Tests.Support;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Model.Entities;
@@ -52,9 +51,6 @@ public class SimilarityScoringTests
             Order = orderName == null ? null : new OrderDto { Name = orderName },
         });
 
-    private static Guid[] Filter(SmartList list, params BaseItem[] pool)
-        => [.. list.FilterPlaylistItems(pool, BaseItem.LibraryManager, TestItems.User, new RefreshQueueService.RefreshCache())];
-
     /// <summary>The result without the given reference items, in result order.</summary>
     private static Guid[] Without(Guid[] result, params BaseItem[] references)
         => [.. result.Where(id => references.All(r => r.Id != id))];
@@ -84,7 +80,7 @@ public class SimilarityScoringTests
         var weak = Film("Weak", genres: ["Action"]);                                         // 1 match: below the cut
         var tagsOnly = Film("Tags Only", genres: ["Drama"], tags: ["alien", "space"]);     // 2 matches, no genre
 
-        var result = Filter(SimilarList("Reference"), weak, tagsOnly, medium, strong, reference);
+        var result = TestItems.Filter(SimilarList("Reference"), weak, tagsOnly, medium, strong, reference);
 
         Assert.Equal([strong.Id, medium.Id], Without(result, reference));
     }
@@ -96,7 +92,7 @@ public class SimilarityScoringTests
         var strong = Film("Alpha Strong", genres: ["Action", "Sci-Fi"], tags: ["alien"]);
         var medium = Film("Zulu Medium", genres: ["Action"], tags: ["alien"]);
 
-        var result = Filter(SimilarList("Reference", orderName: "Similarity Ascending"), strong, reference, medium);
+        var result = TestItems.Filter(SimilarList("Reference", orderName: "Similarity Ascending"), strong, reference, medium);
 
         Assert.Equal([medium.Id, strong.Id], Without(result, reference));
     }
@@ -109,7 +105,7 @@ public class SimilarityScoringTests
         var studioMatch = Film("Studio Match", genres: ["Drama"], studios: ["Carolco"]);
         var genreTwin = Film("Genre Twin", genres: ["Action"], studios: ["Fox"]);
 
-        var result = Filter(SimilarList("Reference", fields: ["Studios"]), genreTwin, studioMatch, reference);
+        var result = TestItems.Filter(SimilarList("Reference", fields: ["Studios"]), genreTwin, studioMatch, reference);
 
         Assert.Equal([studioMatch.Id], Without(result, reference));
     }
@@ -125,7 +121,7 @@ public class SimilarityScoringTests
         var alpha = Film("Alpha", genres: ["Action"]);
         var mike = Film("Mike", genres: ["Drama"]);
 
-        var result = Filter(SimilarList("Predator;Alien", op: "IsIn", fields: ["Genre"]), alpha, mike, zulu, predator, alien);
+        var result = TestItems.Filter(SimilarList("Predator;Alien", op: "IsIn", fields: ["Genre"]), alpha, mike, zulu, predator, alien);
 
         Assert.Equal([zulu.Id, alpha.Id], Without(result, predator, alien));
     }
@@ -139,7 +135,7 @@ public class SimilarityScoringTests
         var tagAndStudio = Film("Tag And Studio", tags: ["alien"], studios: ["Carolco"]);
         var twoTags = Film("Two Tags", tags: ["alien", "space"]);
 
-        var result = Filter(SimilarList("Reference", fields: ["Tags", "Studios"]), oneTag, tagAndStudio, twoTags, reference);
+        var result = TestItems.Filter(SimilarList("Reference", fields: ["Tags", "Studios"]), oneTag, tagAndStudio, twoTags, reference);
 
         Assert.Equal([tagAndStudio.Id, twoTags.Id], Without(result, reference));
     }
@@ -162,7 +158,7 @@ public class SimilarityScoringTests
 
         var undated = Film("Undated");
 
-        var result = Filter(SimilarList("Reference", fields: ["Production Year"]), [.. films.Values, undated, reference]);
+        var result = TestItems.Filter(SimilarList("Reference", fields: ["Production Year"]), [.. films.Values, undated, reference]);
 
         Assert.Equal([films[1982].Id, films[1986].Id], Without(result, reference));
     }
@@ -178,7 +174,7 @@ public class SimilarityScoringTests
         otherRating.OfficialRating = "PG-13";
         var unrated = Film("Unrated");
 
-        var result = Filter(SimilarList("Reference", fields: ["Parental Rating"]), otherRating, unrated, sameRating, reference);
+        var result = TestItems.Filter(SimilarList("Reference", fields: ["Parental Rating"]), otherRating, unrated, sameRating, reference);
 
         Assert.Equal([sameRating.Id], Without(result, reference));
     }
@@ -194,7 +190,7 @@ public class SimilarityScoringTests
         var tooShort = Film("Pr");
         var unrelated = Film("Rocky");
 
-        var result = Filter(SimilarList("Predator", fields: ["Name"]), unrelated, tooShort, sequel, prefix, reference);
+        var result = TestItems.Filter(SimilarList("Predator", fields: ["Name"]), unrelated, tooShort, sequel, prefix, reference);
 
         Assert.Equal([prefix.Id, sequel.Id], Without(result, reference));
     }
@@ -221,7 +217,7 @@ public class SimilarityScoringTests
         ];
         SetPeople(none, kind, ("Sly", null));
 
-        var result = Filter(SimilarList("Reference", fields: [field]), none, one, both, reference);
+        var result = TestItems.Filter(SimilarList("Reference", fields: [field]), none, one, both, reference);
 
         Assert.Equal([both.Id, one.Id], Without(result, reference));
     }
@@ -237,7 +233,7 @@ public class SimilarityScoringTests
         SetPeople(recast, PersonKind.Actor, ("Someone Else", "Dutch"));
         SetPeople(sameActor, PersonKind.Actor, ("Arnold", "Harry"));
 
-        var result = Filter(SimilarList("Reference", fields: ["ActorRoles"]), sameActor, recast, reference);
+        var result = TestItems.Filter(SimilarList("Reference", fields: ["ActorRoles"]), sameActor, recast, reference);
 
         Assert.Equal([recast.Id], Without(result, reference));
     }
@@ -254,7 +250,7 @@ public class SimilarityScoringTests
         TestMediaSourceManager.Streams[dubbed.Id] = [Stream(MediaStreamType.Audio, "jpn")];
         TestMediaSourceManager.Streams[subtitled.Id] = [Stream(MediaStreamType.Audio, "fre"), Stream(MediaStreamType.Subtitle, "eng")];
 
-        var result = Filter(SimilarList("Reference", fields: ["Audio Languages"]), subtitled, dubbed, reference);
+        var result = TestItems.Filter(SimilarList("Reference", fields: ["Audio Languages"]), subtitled, dubbed, reference);
 
         Assert.Equal([dubbed.Id], Without(result, reference));
     }
@@ -276,7 +272,7 @@ public class SimilarityScoringTests
         var commando = Film("Commando", genres: ["Action", "Sci-Fi"], tags: ["jungle"]);
         var notebook = Film("The Notebook", genres: ["Drama"], tags: ["rain"]);
 
-        var result = Filter(SimilarList(value, op: op), notebook, commando, predator);
+        var result = TestItems.Filter(SimilarList(value, op: op), notebook, commando, predator);
 
         Assert.Equal([commando.Id], Without(result, predator));
     }
@@ -294,7 +290,7 @@ public class SimilarityScoringTests
         var notebook = Film("The Notebook", genres: ["Drama"], tags: ["rain"]);
         var dramaBlock = new ExpressionSet { Expressions = [new Expression("Genres", "Contains", "Drama")] };
 
-        var result = Filter(SimilarList("Predator", op: op, extraSet: dramaBlock), commando, notebook, predator);
+        var result = TestItems.Filter(SimilarList("Predator", op: op, extraSet: dramaBlock), commando, notebook, predator);
 
         Assert.Equal([notebook.Id], result);
     }

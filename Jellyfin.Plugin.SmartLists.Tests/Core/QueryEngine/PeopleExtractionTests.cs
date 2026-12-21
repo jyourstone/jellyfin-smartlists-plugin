@@ -1,6 +1,4 @@
 using Jellyfin.Data.Enums;
-using Jellyfin.Plugin.SmartLists.Core;
-using Jellyfin.Plugin.SmartLists.Core.Models;
 using Jellyfin.Plugin.SmartLists.Core.QueryEngine;
 using Jellyfin.Plugin.SmartLists.Services.Shared;
 using Jellyfin.Plugin.SmartLists.Tests.Support;
@@ -97,6 +95,10 @@ public class PeopleExtractionTests
         Assert.Equal(
             FieldRegistry.GetPeopleRoleFields().Order(StringComparer.Ordinal),
             covered.Order(StringComparer.Ordinal));
+
+        // Once a known-unfilled field does get filled, it belongs in KindByField instead.
+        var everyKind = ExtractPeople(WithPeople([.. Enum.GetValues<PersonKind>().Select(k => P("Pat " + k, k))]));
+        Assert.All(KnownUnfilledFields, f => Assert.Empty(Field(everyKind, f)));
     }
 
     [Fact]
@@ -247,15 +249,7 @@ public class PeopleExtractionTests
         var matrix = WithPeople(P("Keanu Reeves", PersonKind.Actor, "Neo"), P("Lana Wachowski", PersonKind.Director));
         var heat = WithPeople(P("Al Pacino", PersonKind.Actor, "Vincent Hanna"), P("Michael Mann", PersonKind.Director));
 
-        var list = new SmartList(new SmartPlaylistDto
-        {
-            Id = Guid.NewGuid().ToString(),
-            Name = "People rule",
-            MediaTypes = ["Movie"],
-            ExpressionSets = [new() { Expressions = [new Expression(field, op, value)] }],
-        });
-
-        var kept = list.FilterPlaylistItems([matrix, heat], BaseItem.LibraryManager, TestItems.User, new RefreshQueueService.RefreshCache());
+        var kept = TestItems.FilterByRule(new Expression(field, op, value), ["Movie"], [matrix, heat]);
 
         Assert.Equal([matrix.Id], kept);
     }

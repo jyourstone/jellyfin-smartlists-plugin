@@ -7,8 +7,8 @@ namespace Jellyfin.Plugin.SmartLists.Tests.Support;
 /// the <see cref="IHttpClientFactory"/> the providers take, so every client a provider creates ends here.
 ///
 /// Every request is recorded (method, URL, headers, body) for tests to assert on what was asked for. A
-/// request the responder has no answer for is recorded in <see cref="Unexpected"/> and fails with
-/// <see cref="UnexpectedRequestException"/> rather than with an invented response.
+/// request the responder has no answer for fails with <see cref="UnexpectedRequestException"/> rather
+/// than with an invented response.
 ///
 /// Nothing here talks to a real service: each test writes its response bodies by hand, shaped after the
 /// provider's own model classes and parsing code.
@@ -18,7 +18,6 @@ internal sealed class StubHttp : HttpMessageHandler, IHttpClientFactory
     private readonly Func<StubRequest, StubResponse?> _respond;
     private readonly object _gate = new();
     private readonly List<StubRequest> _requests = [];
-    private readonly List<StubRequest> _unexpected = [];
 
     private StubHttp(Func<StubRequest, StubResponse?> respond)
     {
@@ -52,18 +51,6 @@ internal sealed class StubHttp : HttpMessageHandler, IHttpClientFactory
     /// <summary>Gets the path of every request received, in order.</summary>
     public IReadOnlyList<string> Paths => [.. Requests.Select(r => r.Path)];
 
-    /// <summary>Gets the requests the responder had no answer for.</summary>
-    public IReadOnlyList<StubRequest> Unexpected
-    {
-        get
-        {
-            lock (_gate)
-            {
-                return [.. _unexpected];
-            }
-        }
-    }
-
     public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -90,10 +77,6 @@ internal sealed class StubHttp : HttpMessageHandler, IHttpClientFactory
         lock (_gate)
         {
             _requests.Add(recorded);
-            if (response == null)
-            {
-                _unexpected.Add(recorded);
-            }
         }
 
         if (response == null)
@@ -147,7 +130,4 @@ internal sealed record StubResponse(HttpStatusCode Status, string Body = "", IRe
 
 /// <summary>Thrown for a request the test did not expect. Deliberately not an HttpRequestException.</summary>
 internal sealed class UnexpectedRequestException(StubRequest request)
-    : Exception($"StubHttp has no response for {request.Method} {request.Uri}")
-{
-    public StubRequest Request { get; } = request;
-}
+    : Exception($"StubHttp has no response for {request.Method} {request.Uri}");

@@ -5,7 +5,6 @@ using Jellyfin.Plugin.SmartLists.Core.QueryEngine;
 using Jellyfin.Plugin.SmartLists.Services.Shared;
 using Jellyfin.Plugin.SmartLists.Tests.Support;
 using MediaBrowser.Controller.Entities;
-using MediaBrowser.Controller.Entities.Movies;
 using Expression = Jellyfin.Plugin.SmartLists.Core.QueryEngine.Expression;
 using MediaTypeConstants = Jellyfin.Plugin.SmartLists.Core.Constants.MediaTypes;
 
@@ -29,13 +28,6 @@ namespace Jellyfin.Plugin.SmartLists.Tests.Core;
 /// </summary>
 public class CollectionRoundRobinGroupingTests
 {
-    private static BoxSet Box(string name)
-    {
-        var box = new BoxSet { Id = Guid.NewGuid(), Name = name };
-        box.SortName = name;
-        return box;
-    }
-
     private static SmartList RoundRobinByCollections(string mediaType)
         => new(new SmartPlaylistDto
         {
@@ -49,9 +41,6 @@ public class CollectionRoundRobinGroupingTests
             },
         });
 
-    private static Guid[] Filter(SmartList list, RefreshQueueService.RefreshCache cache, params BaseItem[] pool)
-        => [.. list.FilterPlaylistItems(pool, BaseItem.LibraryManager, TestItems.User, cache)];
-
     [Fact]
     public void MoviesGroupUnderTheirCollection_AndTheFirstCollectionByNameWins()
     {
@@ -61,14 +50,14 @@ public class CollectionRoundRobinGroupingTests
         var zucchini = TestItems.Mov("Zucchini");
         var banana = TestItems.Mov("Banana");
         var blueberry = TestItems.Mov("Blueberry");
-        var alpha = Box("Alpha Box");
-        var beta = Box("Beta Box");
+        var alpha = TestItems.Box("Alpha Box");
+        var beta = TestItems.Box("Beta Box");
 
         var cache = new RefreshQueueService.RefreshCache { AllCollections = [beta, alpha] };
         cache.CollectionDirectChildren[beta.Id] = [banana, blueberry, zucchini];
         cache.CollectionDirectChildren[alpha.Id] = [apple, zucchini];
 
-        var result = Filter(RoundRobinByCollections(MediaTypeConstants.Movie), cache, zucchini, blueberry, banana, apple);
+        var result = TestItems.Filter(RoundRobinByCollections(MediaTypeConstants.Movie), cache, zucchini, blueberry, banana, apple);
 
         Assert.Equal([apple.Id, banana.Id, zucchini.Id, blueberry.Id], result);
     }
@@ -84,14 +73,14 @@ public class CollectionRoundRobinGroupingTests
         var oneE2 = TestItems.Ep(showOne.Name, 1, 2, show: showOne);
         var twoE1 = TestItems.Ep(showTwo.Name, 1, 1, show: showTwo);
         var twoE2 = TestItems.Ep(showTwo.Name, 1, 2, show: showTwo);
-        var zBox = Box("Z Box");
-        var aBox = Box("A Box");
+        var zBox = TestItems.Box("Z Box");
+        var aBox = TestItems.Box("A Box");
 
         var cache = new RefreshQueueService.RefreshCache { AllCollections = [zBox, aBox] };
         cache.CollectionDirectChildren[zBox.Id] = [showOne];
         cache.CollectionDirectChildren[aBox.Id] = [showTwo];
 
-        var result = Filter(RoundRobinByCollections(MediaTypeConstants.Episode), cache, oneE1, oneE2, twoE1, twoE2);
+        var result = TestItems.Filter(RoundRobinByCollections(MediaTypeConstants.Episode), cache, oneE1, oneE2, twoE1, twoE2);
 
         Assert.Equal([twoE1.Id, oneE1.Id, twoE2.Id, oneE2.Id], result);
     }
@@ -104,8 +93,8 @@ public class CollectionRoundRobinGroupingTests
         var apple = TestItems.Mov("Apple");
         var avocado = TestItems.Mov("Avocado");
         var banana = TestItems.Mov("Banana");
-        var alpha = Box("Alpha Box");
-        var beta = Box("Beta Box");
+        var alpha = TestItems.Box("Alpha Box");
+        var beta = TestItems.Box("Beta Box");
         TestLibraryManager.LinkedItems[apple.Id] = apple;
         TestLibraryManager.LinkedItems[avocado.Id] = avocado;
         alpha.LinkedChildren = [new LinkedChild { ItemId = apple.Id }, new LinkedChild { ItemId = avocado.Id }];
@@ -113,7 +102,7 @@ public class CollectionRoundRobinGroupingTests
         var cache = new RefreshQueueService.RefreshCache { AllCollections = [beta, alpha] };
         cache.CollectionDirectChildren[beta.Id] = [banana];
 
-        var result = Filter(RoundRobinByCollections(MediaTypeConstants.Movie), cache, banana, avocado, apple);
+        var result = TestItems.Filter(RoundRobinByCollections(MediaTypeConstants.Movie), cache, banana, avocado, apple);
 
         Assert.Equal([apple.Id, banana.Id, avocado.Id], result);
         Assert.Equal([apple.Id, avocado.Id], cache.CollectionDirectChildren[alpha.Id].Select(i => i.Id));

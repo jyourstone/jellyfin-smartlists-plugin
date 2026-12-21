@@ -28,9 +28,6 @@ public class RuleCacheTests
             ExpressionSets = [new ExpressionSet { Expressions = [rule] }],
         });
 
-    private static Guid[] Filter(SmartList list, params BaseItem[] pool)
-        => [.. list.FilterPlaylistItems(pool, BaseItem.LibraryManager, TestItems.User, new RefreshQueueService.RefreshCache())];
-
     [Fact]
     public void OneListRunForTwoUsers_ReadsEachUsersOwnFavorites()
     {
@@ -62,8 +59,8 @@ public class RuleCacheTests
         shortFilm.RunTimeTicks = TimeSpan.FromSeconds(90).Ticks;
         var id = Guid.NewGuid().ToString();
 
-        var minutes = Filter(MakeList(id, new Expression("RuntimeMinutes", "Equal", "90")), feature, shortFilm);
-        var seconds = Filter(MakeList(id, new Expression("RuntimeMinutes", "Equal", "90") { RuntimeUnit = "seconds" }), feature, shortFilm);
+        var minutes = TestItems.Filter(MakeList(id, new Expression("RuntimeMinutes", "Equal", "90")), feature, shortFilm);
+        var seconds = TestItems.Filter(MakeList(id, new Expression("RuntimeMinutes", "Equal", "90") { RuntimeUnit = "seconds" }), feature, shortFilm);
 
         Assert.Equal([feature.Id], minutes);
         Assert.Equal([shortFilm.Id], seconds);
@@ -76,8 +73,8 @@ public class RuleCacheTests
         var undated = TestItems.Mov("Undated");
         var id = Guid.NewGuid().ToString();
 
-        var without = Filter(MakeList(id, new Expression("ReleaseDate", "Before", "2000-01-01")), dated, undated);
-        var with = Filter(MakeList(id, new Expression("ReleaseDate", "Before", "2000-01-01") { IncludeUnknownDates = true }), dated, undated);
+        var without = TestItems.Filter(MakeList(id, new Expression("ReleaseDate", "Before", "2000-01-01")), dated, undated);
+        var with = TestItems.Filter(MakeList(id, new Expression("ReleaseDate", "Before", "2000-01-01") { IncludeUnknownDates = true }), dated, undated);
 
         Assert.Equal([dated.Id], without);
         Assert.Equal([dated.Id, undated.Id], with);

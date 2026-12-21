@@ -1,4 +1,5 @@
 using Jellyfin.Plugin.SmartLists.Core.QueryEngine;
+using Jellyfin.Plugin.SmartLists.Tests.Support;
 
 namespace Jellyfin.Plugin.SmartLists.Tests.Core.QueryEngine;
 
@@ -19,8 +20,6 @@ public class EngineUserRuleTests
     private static Func<Operand, bool> Compile(string field, string op, string target, string? userId = null)
         => Engine.CompileRule<Operand>(new Expression(field, op, target) { UserId = userId }, Me);
 
-    private static double Unix(DateTime utc) => new DateTimeOffset(utc, TimeSpan.Zero).ToUnixTimeSeconds();
-
     private static Operand PlayedAt(double unixSeconds, string? user = null)
     {
         var operand = new Operand("item");
@@ -28,7 +27,7 @@ public class EngineUserRuleTests
         return operand;
     }
 
-    private static Operand PlayedAgo(TimeSpan ago, string? user = null) => PlayedAt(Unix(DateTime.UtcNow - ago), user);
+    private static Operand PlayedAgo(TimeSpan ago, string? user = null) => PlayedAt(Extraction.Unix(DateTime.UtcNow - ago), user);
 
     private static Operand NeverPlayed() => PlayedAt(-1);
 
@@ -79,7 +78,7 @@ public class EngineUserRuleTests
     public void LastPlayedNewerThan_ReadsTheRulesUser()
     {
         var operand = PlayedAgo(TimeSpan.FromHours(2), user: Other);
-        operand.LastPlayedDateByUser[Me] = Unix(DateTime.UtcNow.AddDays(-60));
+        operand.LastPlayedDateByUser[Me] = Extraction.Unix(DateTime.UtcNow.AddDays(-60));
 
         Assert.True(Compile("LastPlayedDate", "NewerThan", "7:days", userId: Other)(operand));
         Assert.False(Compile("LastPlayedDate", "NewerThan", "7:days")(operand));
@@ -108,7 +107,7 @@ public class EngineUserRuleTests
     [InlineData(0, "1", false)]
     public void LastPlayedWeekday_IsTheUtcDayOfWeek(int hour, string weekday, bool expected)
     {
-        var operand = PlayedAt(Unix(new DateTime(2024, 1, 16, hour, 30, 0, DateTimeKind.Utc)));
+        var operand = PlayedAt(Extraction.Unix(new DateTime(2024, 1, 16, hour, 30, 0, DateTimeKind.Utc)));
 
         Assert.Equal(expected, Compile("LastPlayedDate", "Weekday", weekday)(operand));
     }
@@ -148,7 +147,7 @@ public class EngineUserRuleTests
     [InlineData("GreaterThanOrEqual", 2024, 1, 15, 0, true)]
     public void LastPlayedLegacyOperators_CompareWithMidnightOfTheTargetDay(string op, int year, int month, int day, int hour, bool expected)
     {
-        var operand = PlayedAt(Unix(new DateTime(year, month, day, hour, 0, 0, DateTimeKind.Utc)));
+        var operand = PlayedAt(Extraction.Unix(new DateTime(year, month, day, hour, 0, 0, DateTimeKind.Utc)));
 
         Assert.Equal(expected, Compile("LastPlayedDate", op, "2024-01-15")(operand));
     }
@@ -221,7 +220,7 @@ public class EngineUserRuleTests
     [InlineData("LessThan", 12, false)]
     public void DateField_LegacyOperators_CompareExactTimestamps(string op, int hour, bool expected)
     {
-        var operand = new Operand("item") { DateCreated = Unix(new DateTime(2024, 1, 15, hour, 0, 0, DateTimeKind.Utc)) };
+        var operand = new Operand("item") { DateCreated = Extraction.Unix(new DateTime(2024, 1, 15, hour, 0, 0, DateTimeKind.Utc)) };
 
         Assert.Equal(expected, Compile("DateCreated", op, "2024-01-15")(operand));
     }

@@ -260,20 +260,6 @@ public class TvAndMusicExtractionTests
     // Next unwatched
     // ---------------------------------------------------------------------------------------
 
-    private static (Series Show, Episode[] Episodes) SeriesWith(params (int? Season, int? Episode)[] numbers)
-    {
-        var show = TestItems.Show("Next Unwatched " + Guid.NewGuid().ToString("N"));
-        var episodes = numbers.Select(n =>
-        {
-            var episode = TestItems.Ep(show.Name, n.Season ?? 0, n.Episode ?? 0, show: show);
-            episode.ParentIndexNumber = n.Season;
-            episode.IndexNumber = n.Episode;
-            return episode;
-        }).ToArray();
-        TestLibraryManager.ItemListByParentId[show.Id] = [.. episodes];
-        return (show, episodes);
-    }
-
     private static bool NextFor(BaseItem episode, IUserDataManager watched, User? user = null, bool includeUnwatchedSeries = true, RefreshQueueService.RefreshCache? cache = null)
     {
         user ??= TestItems.User;
@@ -293,7 +279,7 @@ public class TvAndMusicExtractionTests
     [Fact]
     public void NextUnwatched_IsTheFirstUnplayedEpisode_AfterThePlayedOnes()
     {
-        var (_, eps) = SeriesWith((1, 1), (1, 2), (1, 3));
+        var (_, eps) = TestItems.SeriesWith((1, 1), (1, 2), (1, 3));
         var watched = DictionaryUserDataManager.Create(out var rows);
         rows.Set(eps[0], TestItems.User, played: true);
 
@@ -307,7 +293,7 @@ public class TvAndMusicExtractionTests
     [Fact]
     public void NextUnwatched_SkipsSpecialsAndUnnumberedEpisodes_AndSortsBySeasonThenEpisode()
     {
-        var (_, eps) = SeriesWith((2, 1), (0, 1), (null, 4), (1, 2), (1, 1));
+        var (_, eps) = TestItems.SeriesWith((2, 1), (0, 1), (null, 4), (1, 2), (1, 1));
         var watched = DictionaryUserDataManager.Create(out var rows);
         rows.Set(eps[4], TestItems.User, played: true); // S1E1
 
@@ -317,7 +303,7 @@ public class TvAndMusicExtractionTests
     [Fact]
     public void NextUnwatched_AFullyWatchedSeries_HasNone()
     {
-        var (_, eps) = SeriesWith((1, 1), (1, 2), (0, 1));
+        var (_, eps) = TestItems.SeriesWith((1, 1), (1, 2), (0, 1));
         var watched = DictionaryUserDataManager.Create(out var rows);
         rows.Set(eps[0], TestItems.User, played: true).Set(eps[1], TestItems.User, played: true);
 
@@ -333,7 +319,7 @@ public class TvAndMusicExtractionTests
     [InlineData(false, false)]
     public void NextUnwatched_AnUnstartedSeries_DependsOnIncludeUnwatchedSeries(bool includeUnwatchedSeries, bool firstEpisodeIsNext)
     {
-        var (_, eps) = SeriesWith((1, 1), (1, 2));
+        var (_, eps) = TestItems.SeriesWith((1, 1), (1, 2));
         var watched = DictionaryUserDataManager.Create(out var rows);
         rows.Set(eps[0], TestItems.User, positionTicks: TimeSpan.FromMinutes(10).Ticks);
 
@@ -343,7 +329,7 @@ public class TvAndMusicExtractionTests
     [Fact]
     public void NextUnwatched_IsPerUser()
     {
-        var (_, eps) = SeriesWith((1, 1), (1, 2));
+        var (_, eps) = TestItems.SeriesWith((1, 1), (1, 2));
         var watched = DictionaryUserDataManager.Create(out var rows);
         rows.Set(eps[0], TestItems.User, played: true);
 
@@ -360,7 +346,7 @@ public class TvAndMusicExtractionTests
     [Fact]
     public void NextUnwatched_IsComputedOncePerSeriesPerRefresh()
     {
-        var (_, eps) = SeriesWith((1, 1), (1, 2));
+        var (_, eps) = TestItems.SeriesWith((1, 1), (1, 2));
         var watched = DictionaryUserDataManager.Create(out var rows);
         var cache = new RefreshQueueService.RefreshCache();
 

@@ -4,7 +4,6 @@ using Jellyfin.Plugin.SmartLists.Core.QueryEngine;
 using Jellyfin.Plugin.SmartLists.Services.Shared;
 using Jellyfin.Plugin.SmartLists.Tests.Support;
 using MediaBrowser.Controller.Entities;
-using MediaBrowser.Controller.Entities.Movies;
 using Expression = Jellyfin.Plugin.SmartLists.Core.QueryEngine.Expression;
 using MediaTypeConstants = Jellyfin.Plugin.SmartLists.Core.Constants.MediaTypes;
 
@@ -23,7 +22,7 @@ namespace Jellyfin.Plugin.SmartLists.Tests.Core;
 /// </summary>
 public class PipelineSortingPathsTests
 {
-    private static SmartList MakeList(string mediaType, List<ExpressionSet> sets, bool matchByMembers = false, string orderName = "Name Descending")
+    private static SmartList MakeList(string mediaType, List<ExpressionSet> sets, bool matchByMembers = false)
         => new(new SmartPlaylistDto
         {
             Id = Guid.NewGuid().ToString(),
@@ -31,23 +30,13 @@ public class PipelineSortingPathsTests
             MediaTypes = [mediaType],
             MatchByMembers = matchByMembers,
             ExpressionSets = sets,
-            Order = new OrderDto { Name = orderName },
+            Order = new OrderDto { Name = "Name Descending" },
         });
-
-    private static Guid[] Filter(SmartList list, RefreshQueueService.RefreshCache cache, params BaseItem[] pool)
-        => [.. list.FilterPlaylistItems(pool, BaseItem.LibraryManager, TestItems.User, cache)];
 
     private static ExpressionSet Block(params Expression[] expressions) => new() { Expressions = [.. expressions] };
 
     private static void SeedActors(RefreshQueueService.RefreshCache cache, BaseItem item, params string[] actors)
         => cache.ItemPeople[item.Id] = new RefreshQueueService.CategorizedPeople { AllPeople = [.. actors], Actors = [.. actors] };
-
-    private static BoxSet Box(string name)
-    {
-        var box = new BoxSet { Id = Guid.NewGuid(), Name = name };
-        box.SortName = name;
-        return box;
-    }
 
     // ---------------------------------------------------------------------------------------
     // Paths that return before matching
@@ -108,7 +97,7 @@ public class PipelineSortingPathsTests
             _ => [],
         };
 
-        var result = Filter(MakeList(MediaTypeConstants.Movie, sets), cache, alpha, bravo, charlie);
+        var result = TestItems.Filter(MakeList(MediaTypeConstants.Movie, sets), cache, alpha, bravo, charlie);
 
         Assert.Equal([charlie.Id, bravo.Id, alpha.Id], result);
     }
@@ -120,15 +109,15 @@ public class PipelineSortingPathsTests
     [Fact]
     public void ContainersMatchedByTheirMembers_AreSorted()
     {
-        var alphaBox = Box("Alpha Box");
-        var bravoBox = Box("Bravo Box");
+        var alphaBox = TestItems.Box("Alpha Box");
+        var bravoBox = TestItems.Box("Bravo Box");
         var cache = new RefreshQueueService.RefreshCache();
         cache.CollectionDirectChildren[alphaBox.Id] = [TestItems.Mov("In Alpha", genres: ["Action"])];
         cache.CollectionDirectChildren[bravoBox.Id] = [TestItems.Mov("In Bravo", genres: ["Action"])];
 
         var list = MakeList(MediaTypeConstants.Collection, [Block(new Expression("Genres", "Contains", "Action"))], matchByMembers: true);
 
-        Assert.Equal([bravoBox.Id, alphaBox.Id], Filter(list, cache, alphaBox, bravoBox));
+        Assert.Equal([bravoBox.Id, alphaBox.Id], TestItems.Filter(list, cache, alphaBox, bravoBox));
     }
 
     [Fact]
@@ -139,9 +128,9 @@ public class PipelineSortingPathsTests
         var reference = TestItems.Mov("Reference", genres: ["Action", "Sci-Fi", "Thriller"]);
         var close = TestItems.Mov("Close", genres: ["Action", "Sci-Fi", "Thriller"]);
         var near = TestItems.Mov("Near", genres: ["Action", "Sci-Fi"]);
-        var alphaBox = Box("Alpha Box");
-        var zuluBox = Box("Zulu Box");
-        var referenceBox = Box("Reference Box");
+        var alphaBox = TestItems.Box("Alpha Box");
+        var zuluBox = TestItems.Box("Zulu Box");
+        var referenceBox = TestItems.Box("Reference Box");
         var cache = new RefreshQueueService.RefreshCache();
         cache.CollectionDirectChildren[alphaBox.Id] = [near];
         cache.CollectionDirectChildren[zuluBox.Id] = [close];
@@ -156,7 +145,7 @@ public class PipelineSortingPathsTests
             ExpressionSets = [Block(new Expression("SimilarTo", "Equal", "Reference"))],
         });
 
-        var result = Filter(list, cache, alphaBox, zuluBox, referenceBox);
+        var result = TestItems.Filter(list, cache, alphaBox, zuluBox, referenceBox);
 
         Assert.Equal([zuluBox.Id, alphaBox.Id], result.Where(id => id != referenceBox.Id));
     }
@@ -170,7 +159,7 @@ public class PipelineSortingPathsTests
         var e2 = TestItems.Ep(show.Name, 1, 2, show: show);
         var e3 = TestItems.Ep(show.Name, 1, 3, show: show);
         TestLibraryManager.ItemListByParentId[show.Id] = [e1, e2, e3];
-        var box = Box("Sorting Paths Box");
+        var box = TestItems.Box("Sorting Paths Box");
         var cache = new RefreshQueueService.RefreshCache { AllCollections = [box] };
         cache.CollectionDirectChildren[box.Id] = [show];
 
@@ -178,7 +167,7 @@ public class PipelineSortingPathsTests
             MediaTypeConstants.Episode,
             [Block(new Expression("Collections", "Equal", box.Name) { IncludeEpisodesWithinSeries = true })]);
 
-        Assert.Equal([e3.Id, e2.Id, e1.Id], Filter(list, cache, show));
+        Assert.Equal([e3.Id, e2.Id, e1.Id], TestItems.Filter(list, cache, show));
     }
 
     [Fact]
@@ -198,6 +187,6 @@ public class PipelineSortingPathsTests
                 Block(new Expression("Genres", "Contains", "Drama")),
             ]);
 
-        Assert.Equal([delta.Id, charlie.Id, bravo.Id], Filter(list, new RefreshQueueService.RefreshCache(), alpha, bravo, charlie, delta));
+        Assert.Equal([delta.Id, charlie.Id, bravo.Id], TestItems.Filter(list, new RefreshQueueService.RefreshCache(), alpha, bravo, charlie, delta));
     }
 }

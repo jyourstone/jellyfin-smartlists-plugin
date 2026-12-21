@@ -69,6 +69,7 @@ jobs:
         # The config-page JS does not depend on the .NET build, so report it even when that failed.
         if: ${{ !cancelled() }}
         run: |
+          ls Jellyfin.Plugin.SmartLists.Tests/Js/*.test.js > /dev/null
           node --test "Jellyfin.Plugin.SmartLists.Tests/Js/*.test.js"
           node dev/validate-templates.js
 

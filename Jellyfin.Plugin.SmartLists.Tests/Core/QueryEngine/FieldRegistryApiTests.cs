@@ -96,6 +96,7 @@ public class FieldRegistryApiTests
     {
         var options = Entries(Api(), "OrderOptions");
 
+        Assert.NotEmpty(options);
         Assert.Equal(options.Length, options.Select(o => o.Value).Distinct(StringComparer.Ordinal).Count());
         foreach (var (value, label) in options)
         {
@@ -171,6 +172,7 @@ public class FieldRegistryApiTests
         var offered = Entries(Api(), "SimilarityComparisonFields");
         var (twin, reference) = Twins();
 
+        Assert.NotEmpty(offered);
         Assert.Equal(offered.Length, offered.Select(o => o.Value).Distinct(StringComparer.OrdinalIgnoreCase).Count());
         foreach (var (value, label) in offered)
         {

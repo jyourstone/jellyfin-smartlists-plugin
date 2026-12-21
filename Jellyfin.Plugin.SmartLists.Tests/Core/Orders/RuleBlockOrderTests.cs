@@ -1,6 +1,4 @@
-using Jellyfin.Plugin.SmartLists.Core;
 using Jellyfin.Plugin.SmartLists.Core.Orders;
-using Jellyfin.Plugin.SmartLists.Services.Shared;
 using Jellyfin.Plugin.SmartLists.Tests.Support;
 using MediaBrowser.Controller.Entities;
 
@@ -14,16 +12,6 @@ namespace Jellyfin.Plugin.SmartLists.Tests.Core.Orders;
 /// </summary>
 public class RuleBlockOrderTests
 {
-    private static string[] SortBothWays(Order order, params BaseItem[] items)
-    {
-        var cache = new RefreshQueueService.RefreshCache();
-        var single = TestItems.Names(order.OrderBy(items, TestItems.User, null, null, cache));
-        var multi = TestItems.Names(SmartList.ApplySortingCore([.. items], [order], TestItems.User, null, null, cache));
-
-        Assert.Equal(single, multi);
-        return single;
-    }
-
     private static (BaseItem Block2, BaseItem Unmatched, BaseItem Blocks1And0, BaseItem Block0, Dictionary<Guid, List<int>> Groups) Fixture()
     {
         var block2 = TestItems.Mov("block 2");
@@ -46,7 +34,7 @@ public class RuleBlockOrderTests
         var (block2, unmatched, both, block0, groups) = Fixture();
         var order = new RuleBlockOrder { GroupMappings = new(groups) };
 
-        Assert.Equal(["blocks 1 and 0", "block 0", "block 2", "unmatched"], SortBothWays(order, block2, unmatched, both, block0));
+        Assert.Equal(["blocks 1 and 0", "block 0", "block 2", "unmatched"], TestItems.SortBothWays(order, block2, unmatched, both, block0));
     }
 
     [Fact]
@@ -55,7 +43,7 @@ public class RuleBlockOrderTests
         var (block2, unmatched, both, block0, groups) = Fixture();
         var order = new RuleBlockOrderDesc { GroupMappings = new(groups) };
 
-        Assert.Equal(["block 2", "blocks 1 and 0", "block 0", "unmatched"], SortBothWays(order, unmatched, block2, both, block0));
+        Assert.Equal(["block 2", "blocks 1 and 0", "block 0", "unmatched"], TestItems.SortBothWays(order, unmatched, block2, both, block0));
     }
 
     /// <summary>Before SmartList has recorded any mapping, both directions leave the input order alone.</summary>
@@ -66,6 +54,6 @@ public class RuleBlockOrderTests
     {
         Order order = descending ? new RuleBlockOrderDesc() : new RuleBlockOrder();
 
-        Assert.Equal(["c", "a", "b"], SortBothWays(order, TestItems.Mov("c"), TestItems.Mov("a"), TestItems.Mov("b")));
+        Assert.Equal(["c", "a", "b"], TestItems.SortBothWays(order, TestItems.Mov("c"), TestItems.Mov("a"), TestItems.Mov("b")));
     }
 }

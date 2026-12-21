@@ -1,7 +1,6 @@
 using Jellyfin.Plugin.SmartLists.Core;
 using Jellyfin.Plugin.SmartLists.Core.Models;
 using Jellyfin.Plugin.SmartLists.Core.QueryEngine;
-using Jellyfin.Plugin.SmartLists.Services.Shared;
 using Jellyfin.Plugin.SmartLists.Tests.Support;
 using MediaBrowser.Controller.Entities;
 using Expression = Jellyfin.Plugin.SmartLists.Core.QueryEngine.Expression;
@@ -48,9 +47,6 @@ public class ListLimitsTests
             Order = new OrderDto { Name = orderName },
         });
 
-    private static Guid[] Filter(SmartList list, params BaseItem[] pool)
-        => [.. list.FilterPlaylistItems(pool, BaseItem.LibraryManager, TestItems.User, new RefreshQueueService.RefreshCache())];
-
     private static ExpressionSet GenreBlock(string genre, int? maxItems)
         => new() { Expressions = [new Expression("Genres", "Contains", genre)], MaxItems = maxItems };
 
@@ -65,7 +61,7 @@ public class ListLimitsTests
         var b = Film("B", 50);
         var c = Film("C", 30);
 
-        Assert.Equal([a.Id, b.Id], Filter(MakeList(maxPlayTimeMinutes: 100), c, b, a));
+        Assert.Equal([a.Id, b.Id], TestItems.Filter(MakeList(maxPlayTimeMinutes: 100), c, b, a));
     }
 
     [Fact]
@@ -75,7 +71,7 @@ public class ListLimitsTests
         var b = Film("B", 60);
         var c = Film("C", 1);
 
-        Assert.Equal([a.Id, b.Id], Filter(MakeList(maxPlayTimeMinutes: 100), a, b, c));
+        Assert.Equal([a.Id, b.Id], TestItems.Filter(MakeList(maxPlayTimeMinutes: 100), a, b, c));
     }
 
     [Fact]
@@ -87,7 +83,7 @@ public class ListLimitsTests
         var b = Film("B", 70);
         var c = Film("C", 10);
 
-        Assert.Equal([a.Id], Filter(MakeList(maxPlayTimeMinutes: 100), a, b, c));
+        Assert.Equal([a.Id], TestItems.Filter(MakeList(maxPlayTimeMinutes: 100), a, b, c));
     }
 
     [Fact]
@@ -98,7 +94,7 @@ public class ListLimitsTests
         var b = Film("B", null);
         var c = Film("C", 40);
 
-        Assert.Equal([a.Id, b.Id, c.Id], Filter(MakeList(maxPlayTimeMinutes: 100), a, b, c));
+        Assert.Equal([a.Id, b.Id, c.Id], TestItems.Filter(MakeList(maxPlayTimeMinutes: 100), a, b, c));
     }
 
     [Fact]
@@ -110,7 +106,7 @@ public class ListLimitsTests
         var b = Film("B", 20.5);
         var c = Film("C", 20.5);
 
-        Assert.Equal([a.Id, b.Id], Filter(MakeList(maxPlayTimeMinutes: 61), a, b, c));
+        Assert.Equal([a.Id, b.Id], TestItems.Filter(MakeList(maxPlayTimeMinutes: 61), a, b, c));
     }
 
     [Theory]
@@ -123,7 +119,7 @@ public class ListLimitsTests
         var c = Film("C", 50);
         var byId = new[] { a, b, c }.ToDictionary(m => m.Id, m => m.Name);
 
-        var result = Filter(MakeList(maxPlayTimeMinutes: 60, orderName: orderName), b, c, a);
+        var result = TestItems.Filter(MakeList(maxPlayTimeMinutes: 60, orderName: orderName), b, c, a);
 
         Assert.Equal(expected, result.Select(id => byId[id]));
     }
@@ -141,7 +137,7 @@ public class ListLimitsTests
     {
         Movie[] films = [Film("A", 30), Film("B", 30), Film("C", 30), Film("D", 30), Film("E", 30)];
 
-        var result = Filter(MakeList(maxItems: maxItems, maxPlayTimeMinutes: maxMinutes), films);
+        var result = TestItems.Filter(MakeList(maxItems: maxItems, maxPlayTimeMinutes: maxMinutes), films);
 
         Assert.Equal(films.Take(expectedCount).Select(f => f.Id), result);
     }
@@ -155,7 +151,7 @@ public class ListLimitsTests
     {
         Movie[] films = [Film("A", 600), Film("B", 600), Film("C", null)];
 
-        var result = Filter(MakeList(maxItems: maxItems, maxPlayTimeMinutes: maxMinutes), films);
+        var result = TestItems.Filter(MakeList(maxItems: maxItems, maxPlayTimeMinutes: maxMinutes), films);
 
         Assert.Equal(films.Select(f => f.Id), result);
     }
@@ -178,7 +174,7 @@ public class ListLimitsTests
 
         var list = MakeList(expressionSets: [GenreBlock("Action", 1), GenreBlock("Drama", unlimited)]);
 
-        var result = Filter(list, predator, titanic, commando, amadeus, rainMan);
+        var result = TestItems.Filter(list, predator, titanic, commando, amadeus, rainMan);
 
         Assert.Equal([amadeus.Id, commando.Id, rainMan.Id, titanic.Id], result);
     }
@@ -194,7 +190,7 @@ public class ListLimitsTests
 
         var list = MakeList(expressionSets: [GenreBlock("Action", 1), GenreBlock("Drama", 1)]);
 
-        Assert.Equal([alpha.Id, bravo.Id], Filter(list, charlie, bravo, alpha));
+        Assert.Equal([alpha.Id, bravo.Id], TestItems.Filter(list, charlie, bravo, alpha));
     }
 
     [Fact]
@@ -212,7 +208,7 @@ public class ListLimitsTests
         var itemCapped = MakeList(maxItems: 3, expressionSets: [GenreBlock("Action", 2), GenreBlock("Drama", 2)]);
         var timeCapped = MakeList(maxItems: 3, maxPlayTimeMinutes: 250, expressionSets: [GenreBlock("Action", 2), GenreBlock("Drama", 2)]);
 
-        Assert.Equal([a.Id, b.Id, d.Id], Filter(itemCapped, f, e, d, c, b, a));
-        Assert.Equal([a.Id, b.Id], Filter(timeCapped, f, e, d, c, b, a));
+        Assert.Equal([a.Id, b.Id, d.Id], TestItems.Filter(itemCapped, f, e, d, c, b, a));
+        Assert.Equal([a.Id, b.Id], TestItems.Filter(timeCapped, f, e, d, c, b, a));
     }
 }

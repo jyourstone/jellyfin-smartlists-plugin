@@ -13,16 +13,6 @@ namespace Jellyfin.Plugin.SmartLists.Tests.Core.Orders;
 /// </summary>
 public class AlbumNameOrderTests
 {
-    private static string[] SortBothWays(Order order, params BaseItem[] items)
-    {
-        var cache = new RefreshQueueService.RefreshCache();
-        var single = TestItems.Names(order.OrderBy(items, TestItems.User, null, null, cache));
-        var multi = TestItems.Names(SmartList.ApplySortingCore([.. items], [order], TestItems.User, null, null, cache));
-
-        Assert.Equal(single, multi);
-        return single;
-    }
-
     /// <summary>Track names run in a different order than their albums, so sorting by name cannot pass.</summary>
     private static BaseItem[] Tracks()
     {
@@ -42,7 +32,7 @@ public class AlbumNameOrderTests
     {
         Assert.Equal(
             ["track B (no album)", "track D (vol 1)", "track C (vol 2)", "track A (vol 10)"],
-            SortBothWays(new AlbumNameOrder(), Tracks()));
+            TestItems.SortBothWays(new AlbumNameOrder(), Tracks()));
     }
 
     [Fact]
@@ -50,7 +40,7 @@ public class AlbumNameOrderTests
     {
         Assert.Equal(
             ["track A (vol 10)", "track C (vol 2)", "track D (vol 1)", "track B (no album)"],
-            SortBothWays(new AlbumNameOrderDesc(), Tracks()));
+            TestItems.SortBothWays(new AlbumNameOrderDesc(), Tracks()));
     }
 
     /// <summary>As the secondary sort, album name still compares naturally within the primary groups.</summary>

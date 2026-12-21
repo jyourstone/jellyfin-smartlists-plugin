@@ -122,6 +122,8 @@ public class FieldRegistryUiContractTests
             .Concat(new[] { "AUDIO_FIELD_NAMES", "VIDEO_FIELD_NAMES", "UNKNOWN_DATE_FIELDS", "CONTAINER_METADATA_FIELDS" }
                 .SelectMany(array => TopLevelArray(array).Select(f => (Array: array, Field: f))));
 
+        // Anti-vacuity: these two are checked only here, so an empty parse must fail.
+        Assert.All(new[] { "UNKNOWN_DATE_FIELDS", "CONTAINER_METADATA_FIELDS" }, array => Assert.NotEmpty(TopLevelArray(array)));
         ContractAssert.None(named.Where(x => !registry.Contains(x.Field)).Select(x => x.Array + ": " + x.Field));
     }
 

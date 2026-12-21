@@ -326,15 +326,7 @@ public class StreamExtractionTests
         var uhd = MovieWith(Video("hevc", 2160, frameRate: 23.976f, colorTransfer: "smpte2084"), Audio("jpn", true, "truehd", channels: 8));
         var sd = MovieWith(Video("mpeg2video", 480, frameRate: 59.94f), Audio("eng", true, "ac3", channels: 2));
 
-        var list = new Jellyfin.Plugin.SmartLists.Core.SmartList(new Jellyfin.Plugin.SmartLists.Core.Models.SmartPlaylistDto
-        {
-            Id = Guid.NewGuid().ToString(),
-            Name = "Stream rule",
-            MediaTypes = ["Movie"],
-            ExpressionSets = [new() { Expressions = [new Expression(field, op, value)] }],
-        });
-
-        var kept = list.FilterPlaylistItems([uhd, sd], BaseItem.LibraryManager, TestItems.User, new RefreshQueueService.RefreshCache());
+        var kept = TestItems.FilterByRule(new Expression(field, op, value), ["Movie"], [uhd, sd]);
 
         Assert.Equal([uhd.Id], kept);
     }

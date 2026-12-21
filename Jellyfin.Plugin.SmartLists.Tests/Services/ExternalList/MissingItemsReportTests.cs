@@ -1,14 +1,13 @@
-using System.Reflection;
 using Jellyfin.Data.Enums;
 using Jellyfin.Plugin.SmartLists.Core.Models;
 using Jellyfin.Plugin.SmartLists.Services.ExternalList;
 using Jellyfin.Plugin.SmartLists.Services.Shared;
+using Jellyfin.Plugin.SmartLists.Tests.Support;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Entities;
-using MediaBrowser.Model.Querying;
 using Microsoft.Extensions.Logging.Abstractions;
 using Expression = Jellyfin.Plugin.SmartLists.Core.QueryEngine.Expression;
 
@@ -23,31 +22,6 @@ public class MissingItemsReportTests
     private const string UrlA = "https://example.test/list/a";
     private const string UrlB = "https://example.test/list/b";
     private const string UrlC = "https://example.test/list/c";
-
-    /// <summary>An ILibraryManager with no libraries that records the item queries and answers them with Items.</summary>
-    public class ReportLibrary : DispatchProxy
-    {
-        public List<string> Calls { get; } = [];
-
-        public List<InternalItemsQuery> Queries { get; } = [];
-
-        public List<BaseItem> Items { get; set; } = [];
-
-        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
-        {
-            Calls.Add(targetMethod!.Name);
-            switch (targetMethod.Name)
-            {
-                case "GetVirtualFolders":
-                    return new List<VirtualFolderInfo>();
-                case "GetItemList":
-                    Queries.Add((InternalItemsQuery)args![0]!);
-                    return Items;
-                default:
-                    throw new NotSupportedException(targetMethod.Name);
-            }
-        }
-    }
 
     private sealed class FakeProvider(Dictionary<string, ExternalListResult> results) : IExternalListProvider
     {
@@ -67,11 +41,12 @@ public class MissingItemsReportTests
     private static SmartPlaylistDto ListWith(params ExpressionSet[] sets)
         => new() { Id = Guid.NewGuid().ToString(), Name = "Report list", ExpressionSets = [.. sets] };
 
-    private static (ILibraryManager Library, ReportLibrary Recorder) Library(params BaseItem[] items)
+    /// <summary>A library with no libraries that answers every item query with <paramref name="items"/>.</summary>
+    private static (ILibraryManager Library, ScriptedLibraryManager Recorder) Library(params BaseItem[] items)
     {
-        var library = DispatchProxy.Create<ILibraryManager, ReportLibrary>();
-        var recorder = (ReportLibrary)(object)library;
-        recorder.Items = [.. items];
+        var library = ScriptedLibraryManager.Create(out var recorder);
+        recorder.On("GetVirtualFolders", _ => new List<VirtualFolderInfo>())
+            .OnQuery("GetItemList", _ => new List<BaseItem>(items));
         return (library, recorder);
     }
 
@@ -109,7 +84,7 @@ public class MissingItemsReportTests
         Assert.Empty(report[1].Missing);
 
         // One server-wide query for the IDs of the reported lists only (B's id is not asked for)
-        var query = Assert.Single(recorder.Queries);
+        var query = Assert.Single(recorder.Queries("GetItemList"));
         Assert.Equal(
             [BaseItemKind.Movie, BaseItemKind.Series, BaseItemKind.Episode, BaseItemKind.MusicVideo, BaseItemKind.Video],
             query.IncludeItemTypes);
@@ -134,7 +109,7 @@ public class MissingItemsReportTests
 
         var report = MissingItemsReport.Build(ListWith(new ExpressionSet { Expressions = [new Expression("ExternalList", "Equal", UrlA)] }), service, library);
 
-        var query = Assert.Single(recorder.Queries);
+        var query = Assert.Single(recorder.Queries("GetItemList"));
         Assert.Equal(["Imdb"], query.HasAnyProviderIds.Keys);
         Assert.Equal(["tt0111161", "tt0068646"], query.HasAnyProviderIds["Imdb"]);
         Assert.Equal(2, Assert.Single(report).Missing.Count);

@@ -86,8 +86,7 @@ public class MembershipExtractionTests
     /// </summary>
     private static BoxSet Collection(string name, params BaseItem[] members)
     {
-        var collection = new BoxSet { Id = Guid.NewGuid(), Name = name };
-        collection.SortName = name;
+        var collection = TestItems.Box(name);
         TestLibraryManager.ItemListByParentId[collection.Id] = [.. members];
         return collection;
     }

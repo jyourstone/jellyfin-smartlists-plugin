@@ -1,6 +1,4 @@
 using Jellyfin.Database.Implementations.Entities;
-using Jellyfin.Plugin.SmartLists.Core;
-using Jellyfin.Plugin.SmartLists.Core.Models;
 using Jellyfin.Plugin.SmartLists.Core.QueryEngine;
 using Jellyfin.Plugin.SmartLists.Services.Shared;
 using Jellyfin.Plugin.SmartLists.Tests.Support;
@@ -171,14 +169,6 @@ public class PlaybackRollupExtractionTests
     // Series: rolled up from the season 1+ episodes
     // ---------------------------------------------------------------------------------------
 
-    private static (Series Show, Episode[] Episodes) Series(params (int Season, int Episode)[] numbers)
-    {
-        var show = TestItems.Show("Rollup " + Guid.NewGuid().ToString("N"));
-        var episodes = numbers.Select(n => TestItems.Ep(show.Name, n.Season, n.Episode, show: show)).ToArray();
-        TestLibraryManager.ItemListByParentId[show.Id] = [.. episodes];
-        return (show, episodes);
-    }
-
     /// <summary>Specials never count: a series whose numbered episodes are all watched is Played.</summary>
     [Theory]
     [InlineData(new bool[] { false, false, false }, "Unplayed")]
@@ -187,7 +177,7 @@ public class PlaybackRollupExtractionTests
     [InlineData(new bool[] { false, false, true }, "Unplayed")]
     public void Series_PlaybackStatus_CountsWatchedNumberedEpisodes(bool[] watched, string expected)
     {
-        var (show, eps) = Series((1, 1), (1, 2), (0, 1)); // the last one is a special
+        var (show, eps) = TestItems.SeriesWith((1, 1), (1, 2), (0, 1)); // the last one is a special
         var rows = DictionaryUserDataManager.Create(out var data);
         data.Set(show, TestItems.User);
         for (var i = 0; i < eps.Length; i++)
@@ -201,7 +191,7 @@ public class PlaybackRollupExtractionTests
     [Fact]
     public void Series_WithOnlySpecials_IsUnplayed()
     {
-        var (show, eps) = Series((0, 1), (0, 2));
+        var (show, eps) = TestItems.SeriesWith((0, 1), (0, 2));
         var rows = DictionaryUserDataManager.Create(out var data);
         data.Set(show, TestItems.User).Set(eps[0], TestItems.User, played: true).Set(eps[1], TestItems.User, played: true);
 
@@ -211,7 +201,7 @@ public class PlaybackRollupExtractionTests
     [Fact]
     public void Series_LastPlayedDate_IsTheMostRecentEpisode_PerUser()
     {
-        var (show, eps) = Series((1, 1), (1, 2), (2, 1));
+        var (show, eps) = TestItems.SeriesWith((1, 1), (1, 2), (2, 1));
         var rows = DictionaryUserDataManager.Create(out var data);
         data.Set(show, TestItems.User).Set(show, TestItems.OtherUser);
         data.Set(eps[0], TestItems.User, played: true, lastPlayed: LongAgo);
@@ -229,7 +219,7 @@ public class PlaybackRollupExtractionTests
     [Fact]
     public void Series_NothingWatched_HasTheNeverPlayedSentinel()
     {
-        var (show, _) = Series((1, 1));
+        var (show, _) = TestItems.SeriesWith((1, 1));
         var rows = DictionaryUserDataManager.Create(out var data);
         data.Set(show, TestItems.User);
 
@@ -389,18 +379,7 @@ public class PlaybackRollupExtractionTests
         data.Set(started, TestItems.User).Set(untouched, TestItems.User);
         data.Set(startedEps[0], TestItems.User, positionTicks: TenMinutes);
 
-        var list = new SmartList(new SmartPlaylistDto
-        {
-            Id = Guid.NewGuid().ToString(),
-            Name = "In progress seasons",
-            MediaTypes = ["Season"],
-            ExpressionSets = [new() { Expressions = [new Expression("PlaybackStatus", "Equal", "InProgress")] }],
-        })
-        {
-            UserManager = TestItems.UserManagerWithUsers(TestItems.User),
-        };
-
-        var kept = list.FilterPlaylistItems([started, untouched], BaseItem.LibraryManager, TestItems.User, new RefreshQueueService.RefreshCache(), rows);
+        var kept = TestItems.FilterByRule(new Expression("PlaybackStatus", "Equal", "InProgress"), ["Season"], [started, untouched], rows, TestItems.UserManagerWithUsers(TestItems.User));
 
         Assert.Equal([started.Id], kept);
     }

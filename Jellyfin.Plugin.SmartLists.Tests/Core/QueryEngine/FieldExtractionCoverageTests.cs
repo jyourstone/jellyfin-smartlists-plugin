@@ -52,6 +52,8 @@ public class FieldExtractionCoverageTests
 
         Assert.All(NotFilledHere.Keys, f => Assert.NotNull(FieldRegistry.GetField(f)));
         Assert.Empty(unfilled.Where(f => !NotFilledHere.ContainsKey(f)));
+        // An exempted field that does get filled now must leave NotFilledHere.
+        Assert.Empty(NotFilledHere.Keys.Where(filled.Contains));
     }
 
     private static IEnumerable<string> FilledFields(Operand operand)
