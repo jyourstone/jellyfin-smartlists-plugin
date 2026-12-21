@@ -160,6 +160,20 @@ public sealed class UserSmartListControllerConventionTests : IDisposable
         Assert.Equal(1, QueuedCount(result));
     }
 
+    [Fact]
+    public async Task RefreshingAllLists_AnswersZeroQueued_WhenNoListQualifies()
+    {
+        // The page reads the count to tell "refresh started" from "nothing to refresh"
+        var caller = _h.AddUser("caller");
+        await _h.SeedPlaylistAsync(caller, p => p.Enabled = false);
+        await _h.SeedCollectionAsync(caller);
+
+        var result = Assert.IsType<OkObjectResult>(await _h.UserController(caller).RefreshUserLists());
+
+        Assert.Empty(_h.QueuedRefreshes());
+        Assert.Equal(0, QueuedCount(result));
+    }
+
     private static SmartPlaylistDto Playlist(string id, string name)
         => new() { Id = id, Name = name, MediaTypes = [MediaTypes.Movie] };
 

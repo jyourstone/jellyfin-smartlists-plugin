@@ -2374,12 +2374,13 @@
     };
 
     SmartLists.refreshAllPlaylists = function () {
-        // Show notification that refresh has started
-        var statusLink = SmartLists.createStatusPageLink('status page');
-        var refreshMessage = SmartLists.IS_USER_PAGE 
-            ? 'List refresh started. Your lists will be updated in the background.'
-            : 'List refresh started, check the ' + statusLink + ' for progress.';
-        SmartLists.showNotification(refreshMessage, 'info', { html: true });
+        // The admin page says at once that the refresh has started and points at the status page.
+        // The user page waits for the answer instead: its endpoint queues nothing when every list is
+        // disabled or is a collection the user may not manage.
+        if (!SmartLists.IS_USER_PAGE) {
+            var statusLink = SmartLists.createStatusPageLink('status page');
+            SmartLists.showNotification('List refresh started, check the ' + statusLink + ' for progress.', 'info', { html: true });
+        }
 
         // Start the refresh operation (fire and forget - status page will show progress)
         SmartLists.getApiClient().ajax({
@@ -2400,8 +2401,18 @@
                     throw new Error(errorMessage);
                 });
             }
-            // Success - operations are queued and will be processed in the background
-            // No success notification needed since status page shows progress
+            if (!SmartLists.IS_USER_PAGE) {
+                // Success - operations are queued and will be processed in the background
+                // No success notification needed since status page shows progress
+                return;
+            }
+            return response.json().then(function (result) {
+                if (result.queuedCount > 0) {
+                    SmartLists.showNotification('List refresh started. Your lists will be updated in the background.', 'info');
+                } else {
+                    SmartLists.showNotification(result.message, 'warning');
+                }
+            });
         }).catch(async function (err) {
             // Extract error message using utility function
             const errorMessage = await SmartLists.extractErrorMessage(

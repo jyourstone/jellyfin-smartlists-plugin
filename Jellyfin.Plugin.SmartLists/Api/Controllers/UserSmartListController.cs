@@ -806,7 +806,12 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                 
                 if (totalLists == 0)
                 {
-                    return Ok(new { message = "No lists found for the current user." });
+                    // The page shows this instead of "refresh started", so it says what was left out
+                    return Ok(new
+                    {
+                        message = "No lists to refresh. Disabled lists are skipped, and collections are skipped without the permission to manage collections.",
+                        queuedCount = 0
+                    });
                 }
                 
                 // Queue refresh operations for all user's lists
