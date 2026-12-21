@@ -1,11 +1,14 @@
 #!/usr/bin/env node
 // Validates the template catalog (config-templates.js) against the frontend
-// vocabulary in config-core.js. Run: node dev/validate-templates.js
+// vocabulary in config-core.js and the server's operator and media type constants.
+// Run: node dev/validate-templates.js (exits 1 when a template is invalid)
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const cfgDir = path.join(__dirname, '..', 'Jellyfin.Plugin.SmartLists', 'Configuration');
+const pluginDir = path.join(__dirname, '..', 'Jellyfin.Plugin.SmartLists');
+const cfgDir = path.join(pluginDir, 'Configuration');
+const constantsDir = path.join(pluginDir, 'Core', 'Constants');
 const coreSrc = fs.readFileSync(path.join(cfgDir, 'config-core.js'), 'utf8');
 // rulesSrc is intentionally never executed in the vm - it is only text-searched
 // (indexOf) for quoted field names; running it would need far heavier DOM stubs
@@ -38,10 +41,18 @@ check(Array.isArray(SL.TEMPLATES) && SL.TEMPLATES.length > 0, 'SmartLists.TEMPLA
 
 const sortValues = (SL.SORT_OPTIONS || []).map(function (o) { return typeof o === 'string' ? o : o.value; });
 const groupFields = (SL.ROUND_ROBIN_GROUP_FIELDS || []).map(function (o) { return typeof o === 'string' ? o : o.value; });
-const OPERATORS = ['Equal', 'NotEqual', 'Contains', 'NotContains', 'IsIn', 'IsNotIn', 'MatchRegex',
-    'GreaterThan', 'LessThan', 'GreaterThanOrEqual', 'LessThanOrEqual',
-    'After', 'Before', 'NewerThan', 'OlderThan', 'Weekday'];
-const MEDIA_TYPES = ['Episode', 'Series', 'Season', 'Movie', 'Audio', 'MusicAlbum', 'MusicVideo', 'Video', 'Photo', 'Book', 'AudioBook'];
+// Read from the server so these lists cannot fall behind it: the operators in
+// Operators.AllOperators, and the media types in MediaTypes.BaseItemKindToMediaType
+// (each constant's value is its own name, via nameof).
+const operatorsSrc = fs.readFileSync(path.join(constantsDir, 'Operators.cs'), 'utf8');
+const OPERATORS = Array.from(operatorsSrc.matchAll(/new OperatorInfo\("(\w+)"/g), function (m) { return m[1]; });
+const mediaTypesSrc = fs.readFileSync(path.join(constantsDir, 'MediaTypes.cs'), 'utf8');
+const mediaTypeMap = /BaseItemKindToMediaType = new\(\)\s*\{([\s\S]*?)\};/.exec(mediaTypesSrc);
+const MEDIA_TYPES = mediaTypeMap
+    ? Array.from(mediaTypeMap[1].matchAll(/\{\s*BaseItemKind\.\w+,\s*(\w+)\s*\}/g), function (m) { return m[1]; })
+    : [];
+check(OPERATORS.length > 0, 'no operators found in Operators.cs (AllOperators)');
+check(MEDIA_TYPES.length > 0, 'no media types found in MediaTypes.cs (BaseItemKindToMediaType)');
 const AUTO_REFRESH = ['Never', 'OnLibraryChanges', 'OnAllChanges'];
 const TRIGGERS = ['None', 'Daily', 'Weekly', 'Monthly', 'Interval', 'Yearly'];
 const seenIds = {};
