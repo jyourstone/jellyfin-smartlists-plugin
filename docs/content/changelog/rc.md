@@ -23,6 +23,7 @@ itself (`v10.10.10.0-rc3`), which is the scheme used before the number moved int
 - The media type filter on Manage Lists was missing Album (Music), Collection and Playlist, so lists of those types could not be filtered for.
 - A rule on Actor Roles showed as "ActorRoles" on list cards. It now reads "People (Actor Roles)".
 - SVG files are no longer accepted as cover images, since an SVG can carry a script that runs when its image link is opened. Covers already stored as SVG still display.
+- When an external list could not be read, the smart list using it could be emptied or cut short instead of being left as it was. This happened when a later page of a TMDB or Trakt list failed, when IMDb did not return the list, when Letterboxd answered with a page without films, when ListenBrainz answered without a playlist, and when MDBList returned an error or was given a URL it could not read. In all these cases the list is now left unchanged and the refresh reports the failure. A Letterboxd list that really is empty is treated the same way.
 
 
 ## v12.4.0.3-rc
