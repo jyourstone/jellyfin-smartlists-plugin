@@ -792,26 +792,27 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                 
                 // Only what RefreshSmartList would accept: enabled lists, and collections only with the permission
                 var allPlaylists = await playlistTask;
-                var playlists = allPlaylists
-                    .Where(p => p.Enabled && IsUserInPlaylist(p, normalizedUserId))
-                    .ToList();
+                var ownPlaylists = allPlaylists.Where(p => IsUserInPlaylist(p, normalizedUserId)).ToList();
+                var playlists = ownPlaylists.Where(p => p.Enabled).ToList();
                 
                 var canManageCollections = CanUserManageCollections();
                 var allCollections = await collectionTask;
-                var collections = allCollections
-                    .Where(c => canManageCollections && c.Enabled && c.UserId != null && Guid.TryParse(c.UserId, out var cUserId) && cUserId == userId)
+                var ownCollections = allCollections
+                    .Where(c => c.UserId != null && Guid.TryParse(c.UserId, out var cUserId) && cUserId == userId)
                     .ToList();
+                var collections = ownCollections.Where(c => canManageCollections && c.Enabled).ToList();
                 
                 var totalLists = playlists.Count + collections.Count;
                 
+                // The user page shows the message as it is, so it says how many of the user's lists were left out
+                var skippedCount = ownPlaylists.Count + ownCollections.Count - totalLists;
+                var skippedNote = skippedCount > 0
+                    ? $" Skipped {skippedCount}: disabled lists are not refreshed, and collections need the permission to manage collections."
+                    : string.Empty;
+                
                 if (totalLists == 0)
                 {
-                    // The page shows this instead of "refresh started", so it says what was left out
-                    return Ok(new
-                    {
-                        message = "No lists to refresh. Disabled lists are skipped, and collections are skipped without the permission to manage collections.",
-                        queuedCount = 0
-                    });
+                    return Ok(new { message = "No lists to refresh." + skippedNote, queuedCount = 0, skippedCount });
                 }
                 
                 // Queue refresh operations for all user's lists
@@ -833,8 +834,9 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                 
                 return Ok(new
                 {
-                    message = $"Queued {queuedCount} list(s) for refresh. They will be processed in the background.",
-                    queuedCount = queuedCount
+                    message = $"Queued {queuedCount} list(s) for refresh. They will be processed in the background." + skippedNote,
+                    queuedCount = queuedCount,
+                    skippedCount
                 });
             }
             catch (UnauthorizedAccessException ex)

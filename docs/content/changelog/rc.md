@@ -19,7 +19,7 @@ itself (`v10.10.10.0-rc3`), which is the scheme used before the number moved int
 
 - On the user page, a collection converted into a playlist could be saved as a playlist for all users if the request asked for it. The converted playlist now always belongs only to the user who converted it.
 - On the user page, a user without the "manage collections" permission could still upload or delete cover images on their own collections, and "Refresh all" still refreshed those collections. Both now need the permission, as editing, deleting and refreshing a single collection already did.
-- "Refresh all" on the user page also queued disabled lists. It now skips them, and says so instead of "refresh started" when that leaves nothing to refresh.
+- "Refresh all" on the user page also queued disabled lists. It now skips them, and its message says how many lists were queued and how many were skipped.
 - The media type filter on Manage Lists was missing Album (Music), Collection and Playlist, so lists of those types could not be filtered for.
 - A rule on Actor Roles showed as "ActorRoles" on list cards. It now reads "People (Actor Roles)".
 - SVG files are no longer accepted as cover images, since an SVG can carry a script that runs when its image link is opened. Covers already stored as SVG still display.

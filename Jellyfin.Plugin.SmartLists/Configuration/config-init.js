@@ -2375,9 +2375,10 @@
 
     SmartLists.refreshAllPlaylists = function () {
         // The admin page says at once that the refresh has started and points at the status page.
-        // The user page waits for the answer instead: its endpoint queues nothing when every list is
-        // disabled or is a collection the user may not manage. The mode is read once here: it is a
-        // global that changes when the other page is opened while the request is still running.
+        // The user page waits for the answer instead: its endpoint leaves out disabled lists and
+        // collections the user may not manage, and says how many it queued and skipped. The mode is
+        // read once here: it is a global that changes when the other page is opened while the request
+        // is still running.
         var isUserPage = SmartLists.IS_USER_PAGE;
         if (!isUserPage) {
             var statusLink = SmartLists.createStatusPageLink('status page');
@@ -2409,11 +2410,7 @@
                 return;
             }
             return response.json().then(function (result) {
-                if (result.queuedCount > 0) {
-                    SmartLists.showNotification('List refresh started. Your lists will be updated in the background.', 'info');
-                } else {
-                    SmartLists.showNotification(result.message, 'warning');
-                }
+                SmartLists.showNotification(result.message, result.queuedCount > 0 ? 'info' : 'warning');
             });
         }).catch(async function (err) {
             // Extract error message using utility function

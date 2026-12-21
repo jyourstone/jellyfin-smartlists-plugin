@@ -138,6 +138,7 @@ public sealed class UserSmartListControllerConventionTests : IDisposable
         await _h.SeedPlaylistAsync(caller, p => p.Enabled = false);
         var enabledCollection = await _h.SeedCollectionAsync(caller);
         await _h.SeedCollectionAsync(caller, c => c.Enabled = false);
+        await _h.SeedPlaylistAsync(_h.AddUser("other"), p => p.Enabled = false);
 
         var result = Assert.IsType<OkObjectResult>(await _h.UserController(caller).RefreshUserLists());
 
@@ -145,6 +146,7 @@ public sealed class UserSmartListControllerConventionTests : IDisposable
             new[] { enabledPlaylist.Id, enabledCollection.Id }.Order(),
             _h.QueuedRefreshes().Select(q => q.ListId).Order());
         Assert.Equal(2, QueuedCount(result));
+        Assert.Equal(2, SkippedCount(result));
     }
 
     [Fact]
@@ -158,12 +160,13 @@ public sealed class UserSmartListControllerConventionTests : IDisposable
 
         Assert.Equal(playlist.Id, Assert.Single(_h.QueuedRefreshes()).ListId);
         Assert.Equal(1, QueuedCount(result));
+        Assert.Equal(1, SkippedCount(result));
     }
 
     [Fact]
     public async Task RefreshingAllLists_AnswersZeroQueued_WhenNoListQualifies()
     {
-        // The page reads the count to tell "refresh started" from "nothing to refresh"
+        // The page shows the answer, so it has to say that nothing was queued and how much was left out
         var caller = _h.AddUser("caller");
         await _h.SeedPlaylistAsync(caller, p => p.Enabled = false);
         await _h.SeedCollectionAsync(caller);
@@ -172,11 +175,16 @@ public sealed class UserSmartListControllerConventionTests : IDisposable
 
         Assert.Empty(_h.QueuedRefreshes());
         Assert.Equal(0, QueuedCount(result));
+        Assert.Equal(2, SkippedCount(result));
     }
 
     private static SmartPlaylistDto Playlist(string id, string name)
         => new() { Id = id, Name = name, MediaTypes = [MediaTypes.Movie] };
 
-    private static object? QueuedCount(OkObjectResult result)
-        => result.Value?.GetType().GetProperty("queuedCount")?.GetValue(result.Value);
+    private static object? QueuedCount(OkObjectResult result) => Answer(result, "queuedCount");
+
+    private static object? SkippedCount(OkObjectResult result) => Answer(result, "skippedCount");
+
+    private static object? Answer(OkObjectResult result, string name)
+        => result.Value?.GetType().GetProperty(name)?.GetValue(result.Value);
 }
