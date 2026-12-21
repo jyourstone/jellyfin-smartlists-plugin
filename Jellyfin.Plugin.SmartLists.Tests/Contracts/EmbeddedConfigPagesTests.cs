@@ -51,6 +51,15 @@ public class EmbeddedConfigPagesTests
                 .Select(m => (File: f, Name: m.Groups[1].Value)))
             .ToList();
 
+    /// <summary>A page does not load a module whose line is commented out, so the checks here must not count it.</summary>
+    [Fact]
+    public void QuotedStringsInArray_LeavesOutCommentedEntries()
+    {
+        const string source = "var modules = [\n    'config-core.js',\n    // 'config-images.js',\n    'config-lists.js' /* 'config-old.js' */\n];";
+
+        Assert.Equal(["config-core.js", "config-lists.js"], EmbeddedConfigFiles.QuotedStringsInArray(source, "var modules"));
+    }
+
     [Fact]
     public void EveryRegisteredPage_PointsAtAnEmbeddedResource()
     {

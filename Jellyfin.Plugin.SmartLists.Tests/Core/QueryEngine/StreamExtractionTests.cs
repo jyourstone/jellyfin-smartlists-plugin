@@ -1,3 +1,4 @@
+using Jellyfin.Plugin.SmartLists.Core.Constants;
 using Jellyfin.Plugin.SmartLists.Core.QueryEngine;
 using Jellyfin.Plugin.SmartLists.Services.Shared;
 using Jellyfin.Plugin.SmartLists.Tests.Support;
@@ -326,7 +327,7 @@ public class StreamExtractionTests
         var uhd = MovieWith(Video("hevc", 2160, frameRate: 23.976f, colorTransfer: "smpte2084"), Audio("jpn", true, "truehd", channels: 8));
         var sd = MovieWith(Video("mpeg2video", 480, frameRate: 59.94f), Audio("eng", true, "ac3", channels: 2));
 
-        var kept = TestItems.FilterByRule(new Expression(field, op, value), ["Movie"], [uhd, sd]);
+        var kept = TestItems.FilterByRule(new Expression(field, op, value), [MediaTypes.Movie], [uhd, sd]);
 
         Assert.Equal([uhd.Id], kept);
     }

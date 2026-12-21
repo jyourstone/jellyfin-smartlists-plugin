@@ -1,4 +1,5 @@
 using Jellyfin.Data.Enums;
+using Jellyfin.Plugin.SmartLists.Core.Constants;
 using Jellyfin.Plugin.SmartLists.Core.QueryEngine;
 using Jellyfin.Plugin.SmartLists.Services.Shared;
 using Jellyfin.Plugin.SmartLists.Tests.Support;
@@ -249,7 +250,7 @@ public class PeopleExtractionTests
         var matrix = WithPeople(P("Keanu Reeves", PersonKind.Actor, "Neo"), P("Lana Wachowski", PersonKind.Director));
         var heat = WithPeople(P("Al Pacino", PersonKind.Actor, "Vincent Hanna"), P("Michael Mann", PersonKind.Director));
 
-        var kept = TestItems.FilterByRule(new Expression(field, op, value), ["Movie"], [matrix, heat]);
+        var kept = TestItems.FilterByRule(new Expression(field, op, value), [MediaTypes.Movie], [matrix, heat]);
 
         Assert.Equal([matrix.Id], kept);
     }

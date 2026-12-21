@@ -93,7 +93,7 @@ public class FieldRegistryUiContractTests
         var block = Regex.Match(ConfigCoreJs.Value, @"SmartLists\.FIELD_TYPES\s*=\s*\{(.*?)\};", RegexOptions.Singleline);
         Assert.True(block.Success, "Could not locate SmartLists.FIELD_TYPES in config-core.js.");
 
-        var arrays = Regex.Matches(block.Groups[1].Value, @"(\w+)\s*:\s*\[(.*?)\]", RegexOptions.Singleline)
+        var arrays = Regex.Matches(EmbeddedConfigFiles.StripJsComments(block.Groups[1].Value), @"(\w+)\s*:\s*\[(.*?)\]", RegexOptions.Singleline)
             .ToDictionary(
                 m => m.Groups[1].Value,
                 m => (IReadOnlyList<string>)Regex.Matches(m.Groups[2].Value, @"'([^']+)'").Select(v => v.Groups[1].Value).ToList());

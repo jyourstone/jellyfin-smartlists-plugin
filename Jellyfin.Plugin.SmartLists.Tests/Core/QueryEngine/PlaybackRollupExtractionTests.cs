@@ -1,4 +1,5 @@
 using Jellyfin.Database.Implementations.Entities;
+using Jellyfin.Plugin.SmartLists.Core.Constants;
 using Jellyfin.Plugin.SmartLists.Core.QueryEngine;
 using Jellyfin.Plugin.SmartLists.Services.Shared;
 using Jellyfin.Plugin.SmartLists.Tests.Support;
@@ -379,7 +380,7 @@ public class PlaybackRollupExtractionTests
         data.Set(started, TestItems.User).Set(untouched, TestItems.User);
         data.Set(startedEps[0], TestItems.User, positionTicks: TenMinutes);
 
-        var kept = TestItems.FilterByRule(new Expression("PlaybackStatus", "Equal", "InProgress"), ["Season"], [started, untouched], rows, TestItems.UserManagerWithUsers(TestItems.User));
+        var kept = TestItems.FilterByRule(new Expression("PlaybackStatus", "Equal", "InProgress"), [MediaTypes.Season], [started, untouched], rows, TestItems.UserManagerWithUsers(TestItems.User));
 
         Assert.Equal([started.Id], kept);
     }

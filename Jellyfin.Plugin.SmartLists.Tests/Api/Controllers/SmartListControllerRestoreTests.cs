@@ -1,3 +1,4 @@
+using Jellyfin.Plugin.SmartLists.Core.Constants;
 using System.IO.Compression;
 using System.Text;
 using Jellyfin.Database.Implementations.Entities;
@@ -135,11 +136,11 @@ public sealed class SmartListControllerRestoreTests : IDisposable
         {
             Id = sharedId,
             Name = "Shared",
-            MediaTypes = ["Movie"],
+            MediaTypes = [MediaTypes.Movie],
             UserPlaylists = [new() { UserId = gone, JellyfinPlaylistId = NewId() }, new() { UserId = member.Id.ToString("N") }],
         };
-        var orphan = new SmartPlaylistDto { Id = orphanId, Name = "Orphan", MediaTypes = ["Movie"], UserId = gone };
-        var collection = new SmartCollectionDto { Id = collectionId, Name = "Orphan collection", MediaTypes = ["Movie"], UserId = gone };
+        var orphan = new SmartPlaylistDto { Id = orphanId, Name = "Orphan", MediaTypes = [MediaTypes.Movie], UserId = gone };
+        var collection = new SmartCollectionDto { Id = collectionId, Name = "Orphan collection", MediaTypes = [MediaTypes.Movie], UserId = gone };
 
         var summary = await RestoreAsync(
             Entry(sharedId + "/config.json", Json(shared)),
@@ -218,10 +219,10 @@ public sealed class SmartListControllerRestoreTests : IDisposable
         => System.Text.Json.JsonSerializer.Serialize(list, list.GetType(), Jellyfin.Plugin.SmartLists.Services.Shared.SmartListFileSystem.SharedJsonOptions);
 
     private static string PlaylistJson(string id, string name, User user)
-        => Json(new SmartPlaylistDto { Id = id, Name = name, MediaTypes = ["Movie"], UserPlaylists = [new() { UserId = user.Id.ToString("N") }] });
+        => Json(new SmartPlaylistDto { Id = id, Name = name, MediaTypes = [MediaTypes.Movie], UserPlaylists = [new() { UserId = user.Id.ToString("N") }] });
 
     private static string CollectionJson(string id, string name, User owner)
-        => Json(new SmartCollectionDto { Id = id, Name = name, MediaTypes = ["Movie"], UserId = owner.Id.ToString("N") });
+        => Json(new SmartCollectionDto { Id = id, Name = name, MediaTypes = [MediaTypes.Movie], UserId = owner.Id.ToString("N") });
 
     private static int Count(object summary, string property)
         => (int)(summary.GetType().GetProperty(property) ?? throw new InvalidOperationException("No " + property + " in the summary")).GetValue(summary)!;

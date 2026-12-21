@@ -169,9 +169,10 @@ public class ListenBrainzListProviderTests
     [Theory]
     [InlineData("""{"playlists":[]}""")]
     [InlineData("{}")]
-    public async Task FetchList_SyndicationFeedWithoutAPlaylistOfItsType_Throws(string createdFor)
+    [InlineData(null)] // Only a playlist of another type
+    public async Task FetchList_SyndicationFeedWithoutAPlaylistOfItsType_Throws(string? createdFor)
     {
-        var body = createdFor == "{}" ? createdFor : CreatedFor(("https://listenbrainz.org/playlist/" + Daily, "daily-jams"));
+        var body = createdFor ?? CreatedFor(("https://listenbrainz.org/playlist/" + Daily, "daily-jams"));
         var api = new StubHttp(new() { ["/1/user/bob/playlists/createdfor"] = (HttpStatusCode.OK, body) });
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(

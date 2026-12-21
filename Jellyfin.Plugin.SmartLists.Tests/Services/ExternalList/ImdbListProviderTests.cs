@@ -263,7 +263,11 @@ public class ImdbListProviderTests
     {
         var api = GraphQl(_ => (HttpStatusCode.OK, body));
 
-        await Assert.ThrowsAnyAsync<Exception>(() => Fetch(api, "https://www.imdb.com/chart/top/"));
+        var error = await Assert.ThrowsAnyAsync<Exception>(() => Fetch(api, "https://www.imdb.com/chart/top/"));
+
+        // The body was fetched and could not be read: not the fake refusing a request it did not expect
+        Assert.IsNotType<UnexpectedRequestException>(error);
+        Assert.Single(api.Requests);
     }
 
     // A user list skips rows that are not titles (the "... on Title" fragment leaves them empty) and

@@ -1,3 +1,4 @@
+using Jellyfin.Plugin.SmartLists.Core.Constants;
 using System.Reflection;
 using Jellyfin.Data.Enums;
 using Jellyfin.Database.Implementations.Entities;
@@ -185,7 +186,7 @@ public class ParentValuesPrefilterSupersetTests
         dumps.Studios = ["Studio Ghibli", "Pixar"];
         var rule = new Expression("Studios", op, value) { IncludeParentStudios = true };
 
-        var matched = TestItems.FilterByRule(rule, ["Episode", "Movie"], pool);
+        var matched = TestItems.FilterByRule(rule, [MediaTypes.Episode, MediaTypes.Movie], pool);
         var candidates = Resolve(rule, db, repository);
 
         Assert.Equal(3, matched.Length); // both episodes through the series, the movie by its own studio
@@ -205,7 +206,7 @@ public class ParentValuesPrefilterSupersetTests
         dumps.MusicGenres = ["Ambient"];
         var rule = new Expression("Genres", op, value) { IncludeParentGenres = true };
 
-        var matched = TestItems.FilterByRule(rule, ["Episode", "Movie"], pool);
+        var matched = TestItems.FilterByRule(rule, [MediaTypes.Episode, MediaTypes.Movie], pool);
         var candidates = Resolve(rule, db, needsDump ? repository : null);
 
         Assert.Equal(2, matched.Length);
@@ -273,7 +274,7 @@ public class NextUnwatchedPrefilterSupersetTests
     }
 
     private static PrefilterContext Context(FakeItemDb db, out ScriptedLibraryManager script, IUserManager? users = null)
-        => new(db.Library(out script), TestItems.User, ["Episode"], null) { UserManager = users };
+        => new(db.Library(out script), TestItems.User, [MediaTypes.Episode], null) { UserManager = users };
 
     [Theory]
     [InlineData("Equal", "true")]
@@ -283,7 +284,7 @@ public class NextUnwatchedPrefilterSupersetTests
         var (db, episodes, watched) = World();
         var rule = new Expression("NextUnwatched", op, value);
 
-        var matched = TestItems.FilterByRule(rule, ["Episode"], episodes, watched, TestItems.UserManagerWithUsers(TestItems.User, TestItems.OtherUser));
+        var matched = TestItems.FilterByRule(rule, [MediaTypes.Episode], episodes, watched, TestItems.UserManagerWithUsers(TestItems.User, TestItems.OtherUser));
         var candidates = new NextUnwatchedPrefilterResolver().Resolve(rule, Context(db, out var script));
 
         Assert.Equal([episodes[1].Id], matched);
@@ -302,7 +303,7 @@ public class NextUnwatchedPrefilterSupersetTests
         var (db, episodes, watched) = World();
         var rule = new Expression("NextUnwatched", "Equal", "true") { UserId = TestItems.OtherUser.Id.ToString() };
 
-        var matched = TestItems.FilterByRule(rule, ["Episode"], episodes, watched, TestItems.UserManagerWithUsers(TestItems.User, TestItems.OtherUser));
+        var matched = TestItems.FilterByRule(rule, [MediaTypes.Episode], episodes, watched, TestItems.UserManagerWithUsers(TestItems.User, TestItems.OtherUser));
         var candidates = new NextUnwatchedPrefilterResolver().Resolve(rule, Context(db, out var script, TestItems.UserManagerWithUsers(TestItems.User, TestItems.OtherUser)));
 
         Assert.Equal([episodes[0].Id], matched);
@@ -428,7 +429,7 @@ public class StreamLanguagePrefilterSupersetTests
         var frenchSubs = MovieWith(db, MediaStreamType.Subtitle, "fre", "fra");
         var rule = new Expression(field, op, value);
 
-        var matched = TestItems.FilterByRule(rule, ["Movie"], [german, english, frenchSubs]);
+        var matched = TestItems.FilterByRule(rule, [MediaTypes.Movie], [german, english, frenchSubs]);
         var candidates = WithLocalization(Localization(), () =>
             new StreamLanguagePrefilterResolver().Resolve(rule, new PrefilterContext(db.Library(out _), TestItems.User, null, null)));
 

@@ -14,14 +14,24 @@ const vm = require('node:vm');
 const CONFIG_DIR = path.resolve(__dirname, '..', '..', '..', 'Jellyfin.Plugin.SmartLists', 'Configuration');
 const PAGE_FILES = { admin: 'config.html', user: 'user-playlists.html' };
 
-// The config-*.js files a page loads, in load order, read from the page's module loader
-function pageModules(page) {
-    const html = fs.readFileSync(path.join(CONFIG_DIR, PAGE_FILES[page]), 'utf8');
+// The config-*.js names in a page's module list, in order, or null when the page has no list.
+// A line that is commented out is left out: the page does not load that script either.
+function modulesIn(html) {
     const list = /var modules = \[([\s\S]*?)\];/.exec(html);
     if (!list) {
+        return null;
+    }
+    const active = list[1].replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '');
+    return Array.from(active.matchAll(/'(config-[\w-]+\.js)'/g), function (m) { return m[1]; });
+}
+
+// The config-*.js files a page loads, in load order, read from the page's module loader
+function pageModules(page) {
+    const modules = modulesIn(fs.readFileSync(path.join(CONFIG_DIR, PAGE_FILES[page]), 'utf8'));
+    if (!modules) {
         throw new Error('module list not found in ' + PAGE_FILES[page]);
     }
-    return Array.from(list[1].matchAll(/'(config-[\w-]+\.js)'/g), function (m) { return m[1]; });
+    return modules;
 }
 
 function noop() {}
@@ -71,4 +81,4 @@ function loadSmartLists(options) {
     return context.SmartLists;
 }
 
-module.exports = { loadSmartLists, pageModules, CONFIG_DIR };
+module.exports = { loadSmartLists, pageModules, modulesIn, CONFIG_DIR };

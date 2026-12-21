@@ -29,11 +29,21 @@ internal static class EmbeddedConfigFiles
         return reader.ReadToEnd();
     }
 
-    /// <summary>The single-quoted strings inside the array literal assigned to <paramref name="jsName"/>.</summary>
+    /// <summary>
+    /// The single-quoted strings inside the array literal assigned to <paramref name="jsName"/>. An entry that is
+    /// commented out is left out: the page does not load or read it either.
+    /// </summary>
     public static IReadOnlyList<string> QuotedStringsInArray(string source, string jsName)
     {
         var block = Regex.Match(source, Regex.Escape(jsName) + @"\s*=\s*\[(.*?)\]", RegexOptions.Singleline);
         Assert.True(block.Success, $"Could not locate the array literal '{jsName} = [...]'.");
-        return Regex.Matches(block.Groups[1].Value, @"'([^']+)'").Select(m => m.Groups[1].Value).ToList();
+        return Regex.Matches(StripJsComments(block.Groups[1].Value), @"'([^']+)'").Select(m => m.Groups[1].Value).ToList();
     }
+
+    /// <summary>
+    /// JavaScript with its block and line comments removed. Good for the name lists read here, which hold no
+    /// string with <c>//</c> in it; not a general parser.
+    /// </summary>
+    public static string StripJsComments(string js)
+        => Regex.Replace(js, @"/\*.*?\*/|//[^\n]*", string.Empty, RegexOptions.Singleline);
 }
