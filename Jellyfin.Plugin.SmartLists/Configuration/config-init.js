@@ -478,6 +478,7 @@
 
         // Set default public/enabled/extras checkboxes
         SmartLists.setElementChecked(page, '#playlistIsPublic', config.DefaultMakePublic || false);
+        SmartLists.setElementChecked(page, '#playlistListedUsersCanManage', false);
         SmartLists.setElementChecked(page, '#playlistIncludeExtras', false);
         SmartLists.setElementChecked(page, '#matchByMembers', false);
         SmartLists.setElementChecked(page, '#matchAlternateVersions', false);
@@ -539,6 +540,7 @@
         SmartLists.setElementValue(page, '#playlistMaxPlayTimeMinutes', 0);
         SmartLists.setElementValue(page, '#autoRefreshMode', 'OnLibraryChanges');
         SmartLists.setElementChecked(page, '#playlistIsPublic', false);
+        SmartLists.setElementChecked(page, '#playlistListedUsersCanManage', false);
         SmartLists.setElementChecked(page, '#playlistIncludeExtras', false);
         SmartLists.setElementChecked(page, '#matchByMembers', false);
         SmartLists.setElementChecked(page, '#matchAlternateVersions', false);

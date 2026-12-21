@@ -186,6 +186,48 @@ public class SavedListJsonTests
         Assert.Equal(0, skipped);
     }
 
+    // ---- ListedUsersCanManage ----------------------------------------------------------------------------
+
+    /// <summary>
+    /// A playlist saved before the option existed has no value, which counts as off. Loading and saving it must
+    /// keep it that way: written back with a value, it would be read as one the admin chose.
+    /// </summary>
+    [Fact]
+    public async Task ListedUsersCanManage_MissingFromAFile_LoadsAsNoValue_AndIsNotWrittenBack()
+    {
+        using var data = new TempDataFolder();
+        var id = Guid.NewGuid().ToString();
+        data.Write(
+            "smartlists/" + id + "/config.json",
+            "{ \"Type\": \"Playlist\", \"Id\": \"" + id + "\", \"Name\": \"Shared\", \"MediaTypes\": [\"Movie\"],"
+            + " \"UserPlaylists\": [ { \"UserId\": \"" + Guid.NewGuid().ToString("N") + "\" }, { \"UserId\": \"" + Guid.NewGuid().ToString("N") + "\" } ] }");
+        var fileSystem = new SmartListFileSystem(data.Paths);
+
+        var playlist = Assert.Single((await fileSystem.GetAllSmartListsAsync()).Playlists);
+        Assert.Null(playlist.ListedUsersCanManage);
+
+        playlist.Name = "Renamed";
+        await new Jellyfin.Plugin.SmartLists.Services.Playlists.PlaylistStore(fileSystem).SaveAsync(playlist);
+
+        var saved = File.ReadAllText(data.PathOf("smartlists/" + id + "/config.json"));
+        Assert.Contains("Renamed", saved);
+        Assert.DoesNotContain("ListedUsersCanManage", saved);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ListedUsersCanManage_RoundTrips(bool value)
+    {
+        SmartListDto playlist = new SmartPlaylistDto { Id = Guid.NewGuid().ToString(), Name = "Shared", MediaTypes = [MediaTypes.Movie], ListedUsersCanManage = value };
+
+        var json = JsonSerializer.Serialize(playlist, Options);
+        var read = Assert.IsType<SmartPlaylistDto>(JsonSerializer.Deserialize<SmartListDto>(json, Options));
+
+        Assert.Contains("\"ListedUsersCanManage\": " + (value ? "true" : "false"), json);
+        Assert.Equal(value, read.ListedUsersCanManage);
+    }
+
     // ---- Legacy fields -----------------------------------------------------------------------------------
 
     [Theory]

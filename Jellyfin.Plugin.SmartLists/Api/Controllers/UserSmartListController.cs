@@ -215,6 +215,8 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                         JellyfinPlaylistId = null
                     }
                 ];
+                // Only the admin page decides it, and a new playlist starts with it off
+                list.ListedUsersCanManage = false;
 
                 // Validate required fields (after input validation)
                 if (string.IsNullOrWhiteSpace(list.Name))
@@ -429,10 +431,18 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
 
         /// <summary>
         /// Checks if a user is associated with a playlist (handles both old UserId and new UserPlaylists formats).
+        /// All-users playlists, and playlists for several users unless the admin let them manage it, are
+        /// nobody's on the user page.
         /// </summary>
         private static bool IsUserInPlaylist(SmartPlaylistDto playlist, string normalizedUserId)
         {
             if (playlist.AllUsers)
+            {
+                return false;
+            }
+
+            // Only a stored true lets them; a playlist saved before the option existed has no value and stays off
+            if (playlist.UserPlaylists is { Count: > 1 } && playlist.ListedUsersCanManage != true)
             {
                 return false;
             }
@@ -584,6 +594,7 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                     MaxPlayTimeMinutes = 0,
                     Public = false,
                     AllUsers = false,
+                    ListedUsersCanManage = false,
                     UserPlaylists =
                     [
                         new SmartPlaylistDto.UserPlaylistMapping
@@ -1189,6 +1200,7 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                     playlistDto.AllUsers = false;
                     playlistDto.UserId = existingPlaylist.UserId;
                     playlistDto.UserPlaylists = existingPlaylist.UserPlaylists;
+                    playlistDto.ListedUsersCanManage = existingPlaylist.ListedUsersCanManage;
                     playlistDto.Type = Core.Enums.SmartListType.Playlist;
                     
                     // Preserve original creation timestamp
@@ -1764,6 +1776,7 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                 }
             ];
             playlistDto.UserId = normalizedUserId; // For backwards compatibility
+            playlistDto.ListedUsersCanManage = false; // A new playlist; only the admin page decides it
             
             // Preserve original creation timestamp
             if (existingCollection.DateCreated.HasValue)

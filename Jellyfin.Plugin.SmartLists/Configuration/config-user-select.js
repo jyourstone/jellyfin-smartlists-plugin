@@ -146,7 +146,8 @@
     };
 
     /**
-     * Update public checkbox visibility based on selected user count
+     * Update the Sharing options' visibility based on selected user count: "Make playlist public"
+     * for one user, "Listed users can manage this playlist" for several, neither for all users
      */
     SmartLists.updatePublicCheckboxVisibility = function (page) {
         // Skip on user pages - users don't have the multi-select component
@@ -163,28 +164,25 @@
 
         const userIds = SmartLists.getSelectedUserIds(page);
         const allUsers = SmartLists.isAllUsersSelected(page);
-        const publicCheckboxContainer = page.querySelector('#publicCheckboxContainer');
-        // The "Sharing" sub-heading in the Advanced fold has no content besides
-        // the public checkbox, so it must follow the same visibility.
-        const sharingTitle = page.querySelector('#sharingSectionTitle');
 
-        if (publicCheckboxContainer) {
-            if (allUsers || userIds.length > 1) {
-                // Hide public checkbox for all-user and multi-user playlists (using inline style)
-                // Note: We use removeProperty() when showing to avoid style persistence across navigations
-                publicCheckboxContainer.style.display = 'none';
-                if (sharingTitle) {
-                    sharingTitle.style.display = 'none';
-                }
+        // Hidden with an inline style; shown by removing it (removeProperty) so no inline
+        // style persists across page navigations
+        function setShown(element, shown) {
+            if (!element) return;
+            if (shown) {
+                element.style.removeProperty('display');
             } else {
-                // Show public checkbox for single-user playlists
-                // Remove inline style to prevent persistence across page navigations
-                publicCheckboxContainer.style.removeProperty('display');
-                if (sharingTitle) {
-                    sharingTitle.style.removeProperty('display');
-                }
+                element.style.display = 'none';
             }
         }
+
+        // Public only for single-user playlists (all-user and multi-user playlists are always private)
+        setShown(page.querySelector('#publicCheckboxContainer'), !allUsers && userIds.length <= 1);
+        // Only a playlist for several named users can let them manage it from their user page
+        setShown(page.querySelector('#listedUsersCanManageContainer'), !allUsers && userIds.length > 1);
+        // The "Sharing" sub-heading in the Advanced fold holds only those two, so an
+        // all-users playlist has nothing under it
+        setShown(page.querySelector('#sharingSectionTitle'), !allUsers);
     };
 
     /**

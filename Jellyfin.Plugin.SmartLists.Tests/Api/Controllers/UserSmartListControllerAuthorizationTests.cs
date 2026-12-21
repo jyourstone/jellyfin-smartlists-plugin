@@ -14,7 +14,9 @@ namespace Jellyfin.Plugin.SmartLists.Tests.Api.Controllers;
 /// from the controller itself:
 /// <list type="bullet">
 /// <item>A playlist is the caller's when <c>IsUserInPlaylist</c> says so: they are in its <c>UserPlaylists</c>
-/// (or its legacy <c>UserId</c>) and it is not an all-users playlist, which only the admin page manages.</item>
+/// (or its legacy <c>UserId</c>) and it is not an all-users playlist, which only the admin page manages. A
+/// playlist for several users is theirs only when the admin set its <c>ListedUsersCanManage</c> to true; one
+/// saved before that option existed has no value and counts as off.</item>
 /// <item>A collection is the caller's when they are its <c>UserId</c>. Changing it also needs the "manage
 /// collections" permission (<c>CanUserManageCollections</c>, as <c>RefuseUnlessOwnedAsync</c> and
 /// <c>ExecuteListAction</c> check); reading it does not (<c>GetSmartList</c>).</item>
@@ -36,8 +38,20 @@ public sealed class UserSmartListControllerAuthorizationTests : IDisposable
         /// <summary>The caller's own playlist; the caller may not manage collections.</summary>
         OwnPlaylistNoPermission,
 
-        /// <summary>Another user's playlist that is shared with the caller through UserPlaylists (not all-users).</summary>
+        /// <summary>
+        /// Another user's playlist that is shared with the caller through UserPlaylists (not all-users), saved
+        /// before ListedUsersCanManage existed (no value, which counts as off).
+        /// </summary>
         SharedPlaylistMember,
+
+        /// <summary>As <see cref="SharedPlaylistMember"/>, with ListedUsersCanManage true.</summary>
+        SharedPlaylistMemberManageOn,
+
+        /// <summary>As <see cref="SharedPlaylistMember"/>, with ListedUsersCanManage false.</summary>
+        SharedPlaylistMemberManageOff,
+
+        /// <summary>The caller's own playlist (one user) with ListedUsersCanManage false, which does not apply to it.</summary>
+        OwnPlaylistManageOff,
 
         /// <summary>An all-users playlist whose UserPlaylists include the caller, as a refresh leaves it.</summary>
         AllUsersPlaylistMember,
@@ -81,25 +95,26 @@ public sealed class UserSmartListControllerAuthorizationTests : IDisposable
     /// <summary>
     /// One row per action, one column per <see cref="Scenario"/>, in declaration order. "UpdateConvert" is the
     /// PUT that changes the list's type. GetImageFile is [AllowAnonymous] and serves any list's image by design.
-    /// A shared playlist's member counts as its owner for every action, deleting and converting included: that is
-    /// what <c>IsUserInPlaylist</c> answers, pinned here as it stands. UploadImage and DeleteImage on an own
+    /// A shared playlist's member counts as its owner for every action, deleting and converting included, only
+    /// when the admin switched ListedUsersCanManage on. Switched off, or saved before the switch existed (no
+    /// value), every action answers as for an all-users playlist. UploadImage and DeleteImage on an own
     /// collection without the permission answered 200 until they were given the check the other writes make.
     /// </summary>
     private static readonly (string Action, Outcome[] Cells)[] Table =
     [
-        //                OwnPL  OwnPL   Shared  AllUsers Others  OwnCol OwnCol  Others  Missing
-        //                       NoPerm  member  member   PL             NoPerm  Col
-        ("GetSmartList",  [A,    A,      A,      F,       F,      A,     A,      F,      N]),
-        ("Enable",        [A,    A,      A,      F,       F,      A,     P,      F,      N]),
-        ("Disable",       [A,    A,      A,      F,       F,      A,     P,      F,      N]),
-        ("Update",        [A,    A,      A,      F,       F,      A,     P,      F,      N]),
-        ("UpdateConvert", [A,    P,      A,      F,       F,      A,     P,      F,      N]),
-        ("Delete",        [A,    A,      A,      F,       F,      A,     P,      F,      N]),
-        ("Refresh",       [A,    A,      A,      F,       F,      A,     P,      F,      N]),
-        ("UploadImage",   [A,    A,      A,      F,       F,      A,     P,      F,      N]),
-        ("DeleteImage",   [A,    A,      A,      F,       F,      A,     P,      F,      N]),
-        ("GetImages",     [A,    A,      A,      F,       F,      A,     A,      F,      N]),
-        ("GetImageFile",  [A,    A,      A,      A,       A,      A,     A,      A,      N]),
+        //                OwnPL  OwnPL   Shared  Shared  Shared  OwnPL    AllUsers Others  OwnCol OwnCol  Others  Missing
+        //                       NoPerm  no val  on      off     off      member   PL             NoPerm  Col
+        ("GetSmartList",  [A,    A,      F,      A,      F,      A,       F,       F,      A,     A,      F,      N]),
+        ("Enable",        [A,    A,      F,      A,      F,      A,       F,       F,      A,     P,      F,      N]),
+        ("Disable",       [A,    A,      F,      A,      F,      A,       F,       F,      A,     P,      F,      N]),
+        ("Update",        [A,    A,      F,      A,      F,      A,       F,       F,      A,     P,      F,      N]),
+        ("UpdateConvert", [A,    P,      F,      A,      F,      A,       F,       F,      A,     P,      F,      N]),
+        ("Delete",        [A,    A,      F,      A,      F,      A,       F,       F,      A,     P,      F,      N]),
+        ("Refresh",       [A,    A,      F,      A,      F,      A,       F,       F,      A,     P,      F,      N]),
+        ("UploadImage",   [A,    A,      F,      A,      F,      A,       F,       F,      A,     P,      F,      N]),
+        ("DeleteImage",   [A,    A,      F,      A,      F,      A,       F,       F,      A,     P,      F,      N]),
+        ("GetImages",     [A,    A,      F,      A,      F,      A,       F,       F,      A,     A,      F,      N]),
+        ("GetImageFile",  [A,    A,      A,      A,      A,      A,       A,       A,      A,     A,      A,      N]),
     ];
 
     public static TheoryData<string, Scenario, Outcome> Matrix
@@ -159,7 +174,7 @@ public sealed class UserSmartListControllerAuthorizationTests : IDisposable
         var owner = _h.AddUser("owner", canManageCollections: true);
         var caller = _h.AddUser("caller");
         var own = await _h.SeedPlaylistAsync(caller);
-        var shared = await _h.SeedPlaylistAsync(owner, p => p.UserPlaylists = [Mapping(owner), Mapping(caller)]);
+        var shared = await SeedSharedAsync(owner, caller, listedUsersCanManage: true);
         // Read without the permission, as GetSmartList does
         var ownCollection = await _h.SeedCollectionAsync(caller);
         await _h.SeedPlaylistAsync(owner);
@@ -178,7 +193,7 @@ public sealed class UserSmartListControllerAuthorizationTests : IDisposable
         var owner = _h.AddUser("owner", canManageCollections: true);
         var caller = _h.AddUser("caller", canManageCollections: true);
         var own = await _h.SeedPlaylistAsync(caller);
-        var shared = await _h.SeedPlaylistAsync(owner, p => p.UserPlaylists = [Mapping(owner), Mapping(caller)]);
+        var shared = await SeedSharedAsync(owner, caller, listedUsersCanManage: true);
         var ownCollection = await _h.SeedCollectionAsync(caller);
         await _h.SeedPlaylistAsync(owner);
         await _h.SeedPlaylistAsync(owner, p => { p.AllUsers = true; p.UserPlaylists = [Mapping(owner), Mapping(caller)]; });
@@ -189,6 +204,62 @@ public sealed class UserSmartListControllerAuthorizationTests : IDisposable
         Assert.Equal(
             new[] { own.Id, shared.Id, ownCollection.Id }.Order(),
             _h.QueuedRefreshes().Select(q => q.ListId).Order());
+    }
+
+    /// <summary>
+    /// Of the shared playlists, only the one switched on is listed: not one switched off, nor one saved before
+    /// the switch existed (no value). The caller's own playlists are listed whatever their value.
+    /// </summary>
+    [Fact]
+    public async Task GetUserPlaylists_LeavesOutASharedPlaylistItsUsersMayNotManage()
+    {
+        var owner = _h.AddUser("owner");
+        var caller = _h.AddUser("caller");
+        await _h.SeedPlaylistAsync(owner, p => p.UserPlaylists = [Mapping(owner), Mapping(caller)]);
+        var on = await SeedSharedAsync(owner, caller, listedUsersCanManage: true);
+        await SeedSharedAsync(owner, caller, listedUsersCanManage: false);
+        var ownNoValue = await _h.SeedPlaylistAsync(caller);
+        var ownOff = await _h.SeedPlaylistAsync(caller, p => p.ListedUsersCanManage = false);
+        var controller = _h.UserController(caller);
+
+        string?[] expected = [.. new[] { on.Id, ownNoValue.Id, ownOff.Id }.Order()];
+        Assert.Equal(expected, Ids((await controller.GetUserPlaylists()).Result));
+        Assert.Equal(expected, Ids((await controller.GetUserPlaylistsBase()).Result));
+    }
+
+    /// <inheritdoc cref="GetUserPlaylists_LeavesOutASharedPlaylistItsUsersMayNotManage"/>
+    [Fact]
+    public async Task RefreshUserLists_LeavesOutASharedPlaylistItsUsersMayNotManage()
+    {
+        var owner = _h.AddUser("owner");
+        var caller = _h.AddUser("caller");
+        await _h.SeedPlaylistAsync(owner, p => p.UserPlaylists = [Mapping(owner), Mapping(caller)]);
+        var on = await SeedSharedAsync(owner, caller, listedUsersCanManage: true);
+        await SeedSharedAsync(owner, caller, listedUsersCanManage: false);
+        var ownNoValue = await _h.SeedPlaylistAsync(caller);
+        var ownOff = await _h.SeedPlaylistAsync(caller, p => p.ListedUsersCanManage = false);
+
+        Assert.IsType<OkObjectResult>(await _h.UserController(caller).RefreshUserLists());
+
+        Assert.Equal(
+            new[] { on.Id, ownNoValue.Id, ownOff.Id }.Order(),
+            _h.QueuedRefreshes().Select(q => q.ListId).Order());
+    }
+
+    /// <summary>The caller's view when the only playlist they are on is not switched on: nothing to refresh.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(false)]
+    public async Task RefreshUserLists_WithOnlyASharedPlaylistNotSwitchedOn_QueuesNothing(bool? listedUsersCanManage)
+    {
+        var owner = _h.AddUser("owner");
+        var caller = _h.AddUser("caller");
+        await SeedSharedAsync(owner, caller, listedUsersCanManage);
+
+        var result = Assert.IsType<OkObjectResult>(await _h.UserController(caller).RefreshUserLists());
+
+        Assert.Equal(0, result.Value?.GetType().GetProperty("queuedCount")?.GetValue(result.Value));
+        Assert.Empty(_h.QueuedRefreshes());
     }
 
     [Fact]
@@ -301,6 +372,9 @@ public sealed class UserSmartListControllerAuthorizationTests : IDisposable
         {
             Scenario.OwnPlaylist or Scenario.OwnPlaylistNoPermission => await _h.SeedPlaylistAsync(caller),
             Scenario.SharedPlaylistMember => await _h.SeedPlaylistAsync(owner, p => p.UserPlaylists = [Mapping(owner), Mapping(caller)]),
+            Scenario.SharedPlaylistMemberManageOn => await SeedSharedAsync(owner, caller, listedUsersCanManage: true),
+            Scenario.SharedPlaylistMemberManageOff => await SeedSharedAsync(owner, caller, listedUsersCanManage: false),
+            Scenario.OwnPlaylistManageOff => await _h.SeedPlaylistAsync(caller, p => p.ListedUsersCanManage = false),
             Scenario.AllUsersPlaylistMember => await _h.SeedPlaylistAsync(owner, p =>
             {
                 p.AllUsers = true;
@@ -342,6 +416,13 @@ public sealed class UserSmartListControllerAuthorizationTests : IDisposable
     }
 
     private static SmartPlaylistDto.UserPlaylistMapping Mapping(User user) => new() { UserId = user.Id.ToString("N") };
+
+    private Task<SmartPlaylistDto> SeedSharedAsync(User owner, User member, bool? listedUsersCanManage)
+        => _h.SeedPlaylistAsync(owner, p =>
+        {
+            p.UserPlaylists = [Mapping(owner), Mapping(member)];
+            p.ListedUsersCanManage = listedUsersCanManage;
+        });
 
     private static string?[] Ids(ActionResult? result)
         => [.. Assert.IsAssignableFrom<IEnumerable<SmartListDto>>(Assert.IsType<OkObjectResult>(result).Value).Select(l => l.Id).Order()];

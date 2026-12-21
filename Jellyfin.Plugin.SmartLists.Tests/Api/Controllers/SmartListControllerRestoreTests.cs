@@ -156,6 +156,29 @@ public sealed class SmartListControllerRestoreTests : IDisposable
         Assert.Equal(_admin.Id, Guid.Parse((await _h.Collections.GetByIdAsync(Guid.Parse(collectionId)))!.UserId!));
     }
 
+    /// <summary>Whether listed users may manage a shared playlist is restored as backed up, no value included.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ASharedPlaylist_IsRestoredWithItsListedUsersCanManage(bool? value)
+    {
+        var member = _h.AddUser("member");
+        var id = NewId();
+        var shared = new SmartPlaylistDto
+        {
+            Id = id,
+            Name = "Shared",
+            MediaTypes = ["Movie"],
+            UserPlaylists = [new() { UserId = _admin.Id.ToString("N") }, new() { UserId = member.Id.ToString("N") }],
+            ListedUsersCanManage = value,
+        };
+
+        await RestoreAsync(Entry(id + "/config.json", Json(shared)));
+
+        Assert.Equal(value, (await _h.Playlists.GetByIdAsync(Guid.Parse(id)))!.ListedUsersCanManage);
+    }
+
     [Fact]
     public async Task EntriesThatTryToLeaveTheListsFolder_AreWrittenInsideIt_OrNotAtAll()
     {

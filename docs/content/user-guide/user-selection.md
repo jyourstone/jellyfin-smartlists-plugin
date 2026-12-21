@@ -50,10 +50,19 @@ Playlists also have a **"Make playlist public"** option:
 !!! note "Public Playlists with Multiple Users"
     When you select multiple users, or select **All users**, the "Make playlist public" option is automatically hidden and disabled. This is because each user gets their own separate playlist, and it wouldn't make sense for one user's personalized playlist to be visible to others.
 
-!!! warning "Multi-User Playlists and User Page Access"
-    Multi-user and all-user playlists are **only visible and editable by administrators**. Regular users accessing the SmartLists user page will not see these smart playlist configurations in their list, even if they are one of the selected users.
+### Letting the Listed Users Manage the Playlist
+
+A playlist for several selected users has a **Listed users can manage this playlist** option, under **Sharing** in the **More options** section. It is only shown while more than one user is selected, and not with **All users**.
+
+- **Off** (the default): only administrators manage the playlist. It does not appear on the selected users' user page, but each of them still gets their own Jellyfin playlist.
+- **On**: the playlist appears on the user page of every selected user, and any of them can edit, refresh, disable, convert or delete it. A change one user makes applies to everyone: deleting it deletes it for all of them, and converting it to a collection makes it that user's alone.
+
+The option is also off for playlists for several users created before it existed: they stay off the user page, as before, and requests that their users send to the plugin's API directly are refused too. Edit such a playlist and turn the option on to let its users manage it. The list card on the admin page shows which way each playlist for several users is set.
+
+!!! warning "All-User Playlists and User Page Access"
+    Playlists for **All users** are **only visible and editable by administrators**. Regular users accessing the SmartLists user page will not see them in their list, even though they get the playlist.
     
-    This is a safety measure to prevent users from accidentally modifying playlists that would affect other users. If a user needs their own version of a multi-user playlist, an administrator should create separate single-user playlists instead (one for each user).
+    If a user needs their own version of a shared playlist to change freely, an administrator should create separate single-user playlists instead (one for each user).
 
 ## Collections: Reference User
 

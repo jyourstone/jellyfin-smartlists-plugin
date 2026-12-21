@@ -15,6 +15,10 @@ itself (`v10.10.10.0-rc3`), which is the scheme used before the number moved int
 
 ## Unreleased
 
+**Features**
+
+- A playlist for several users has a new **Listed users can manage this playlist** option. Turned on, any of those users can edit, refresh, disable, convert or delete it from their user page. It is off by default, also for playlists created before: those playlists stay off the user page and only administrators manage them, and requests their users send to the plugin's API directly are now refused too. Each user still gets their playlist either way ([Letting the Listed Users Manage the Playlist](../user-guide/user-selection.md#letting-the-listed-users-manage-the-playlist)).
+
 **Bug Fixes**
 
 - On the user page, a collection converted into a playlist could be saved as a playlist for all users if the request asked for it. The converted playlist now always belongs only to the user who converted it.

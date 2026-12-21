@@ -789,6 +789,9 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
             playlist.UserId = null;
             playlist.JellyfinPlaylistId = null;
 
+            // Off unless the admin says otherwise
+            playlist.ListedUsersCanManage ??= false;
+
             var stopwatch = Stopwatch.StartNew();
             logger.LogDebug("CreateSmartPlaylist called for playlist: {PlaylistName}", playlist.Name);
             logger.LogDebug("Playlist data received: Name={Name}, UserCount={UserCount}, Public={Public}, ExpressionSets={ExpressionSetCount}, MediaTypes={MediaTypes}",
@@ -1467,6 +1470,9 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                             });
                         }
 
+                        // A new playlist, stored with an explicit value as on create
+                        playlistDto.ListedUsersCanManage ??= false;
+
                         // Delete-first approach for atomicity: if any deletion fails, original state is preserved
                         var collectionService = GetCollectionService();
                         await collectionService.DeleteAsync(existingCollection);
@@ -1792,6 +1798,9 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                 {
                     playlist.CreatedByUserId = existingPlaylist.CreatedByUserId;
                 }
+
+                // A client that does not send the option keeps the stored one (no value stays no value)
+                playlist.ListedUsersCanManage ??= existingPlaylist.ListedUsersCanManage;
 
                 // JellyfinPlaylistId is already set above from first user's mapping
 

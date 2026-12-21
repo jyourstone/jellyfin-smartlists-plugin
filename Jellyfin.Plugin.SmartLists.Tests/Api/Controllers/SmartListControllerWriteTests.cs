@@ -16,6 +16,8 @@ namespace Jellyfin.Plugin.SmartLists.Tests.Api.Controllers;
 /// <list type="bullet">
 /// <item>A playlist is for the users the admin lists: stored in "N" format, each once, at least one. An
 /// all-users playlist is stored with every server user. An edit that lists no users keeps the stored ones.</item>
+/// <item>Whether the listed users may manage a playlist from the user page is what the body says; a new playlist
+/// whose body says nothing is stored with it off, and an edit whose body says nothing keeps the stored value.</item>
 /// <item>A user who stays on a playlist keeps their Jellyfin playlist id; a user taken off loses the mapping.</item>
 /// <item>A collection's owner is the one the body names, else the caller; an edit that names none keeps it.</item>
 /// <item>An edit owns the name, rules and users. The custom images, creation date and statistics are the
@@ -467,6 +469,67 @@ public sealed class SmartListControllerWriteTests : IDisposable
         Assert.IsType<OkObjectResult>((await _controller.UpdateSmartList(collection.Id!, body)).Result);
 
         Assert.Equal(new string?[] { Extraction.Key(a), Extraction.Key(b) }, ControllerHarness.UserIds(await _h.StoredPlaylistAsync(collection.Id!)));
+    }
+
+    // ----- Listed users can manage -----
+
+    /// <summary>A new playlist is stored with an explicit value: what the body says, else off.</summary>
+    [Theory]
+    [InlineData(2, null, false)]
+    [InlineData(2, true, true)]
+    [InlineData(2, false, false)]
+    [InlineData(1, null, false)]
+    public async Task CreatingAPlaylist_StoresListedUsersCanManage_OffUnlessTheBodySaysOtherwise(int userCount, bool? sent, bool expected)
+    {
+        var body = Playlist("Shared");
+        body.UserPlaylists = [.. Enumerable.Range(0, userCount).Select(i => ControllerHarness.Mapping(_h.AddUser("u" + i)))];
+        body.ListedUsersCanManage = sent;
+
+        var id = CreatedId(await _controller.CreateSmartList(body));
+
+        Assert.Equal(expected, (await _h.StoredPlaylistAsync(id)).ListedUsersCanManage);
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData(true, null)]
+    [InlineData(false, null)]
+    [InlineData(null, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task EditingAPlaylist_StoresTheListedUsersCanManageItSends_AndKeepsTheStoredOneWhenItSendsNone(bool? stored, bool? sent)
+    {
+        var a = _h.AddUser("a");
+        var b = _h.AddUser("b");
+        var playlist = await _h.SeedPlaylistAsync(a, p =>
+        {
+            p.UserPlaylists = [ControllerHarness.Mapping(a), ControllerHarness.Mapping(b)];
+            p.ListedUsersCanManage = stored;
+        });
+        var body = Playlist("Renamed", playlist.Id);
+        body.UserPlaylists = [ControllerHarness.Mapping(a), ControllerHarness.Mapping(b)];
+        body.ListedUsersCanManage = sent;
+
+        Assert.IsType<OkObjectResult>((await _controller.UpdateSmartList(playlist.Id!, body)).Result);
+
+        var after = await _h.StoredPlaylistAsync(playlist.Id!);
+        Assert.Equal("Renamed", after.Name);
+        Assert.Equal(sent ?? stored, after.ListedUsersCanManage);
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(true, true)]
+    public async Task ConvertingACollectionToAPlaylist_StoresListedUsersCanManage_OffUnlessTheBodySaysOtherwise(bool? sent, bool expected)
+    {
+        var collection = await _h.SeedCollectionAsync(_admin);
+        var body = Playlist(collection.Name, collection.Id);
+        body.UserPlaylists = [ControllerHarness.Mapping(_h.AddUser("a")), ControllerHarness.Mapping(_h.AddUser("b"))];
+        body.ListedUsersCanManage = sent;
+
+        Assert.IsType<OkObjectResult>((await _controller.UpdateSmartList(collection.Id!, body)).Result);
+
+        Assert.Equal(expected, (await _h.StoredPlaylistAsync(collection.Id!)).ListedUsersCanManage);
     }
 
     // ----- Helpers -----

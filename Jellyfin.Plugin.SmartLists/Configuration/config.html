@@ -501,6 +501,23 @@
                             </label>
                             <div class="fieldDescription">Allow this playlist to be viewed by any logged in user.</div>
                         </div>
+                        <div id="listedUsersCanManageContainer" class="checkboxList paperList playlist-only-field"
+                            style="padding: 0.5em 1em; margin-bottom: 1em; margin-top: 1em; display: none;">
+                            <label class="emby-checkbox-label">
+                                <input type="checkbox" is="emby-checkbox" id="playlistListedUsersCanManage" data-embycheckbox="true"
+                                    class="emby-checkbox">
+                                <span class="checkboxLabel">Listed users can manage this playlist</span>
+                                <span class="checkboxOutline">
+                                    <span class="material-icons checkboxIcon checkboxIcon-checked check"
+                                        aria-hidden="true"></span>
+                                    <span class="material-icons checkboxIcon checkboxIcon-unchecked"
+                                        aria-hidden="true"></span>
+                                </span>
+                            </label>
+                            <div class="fieldDescription">Show this playlist on the user page of each selected user, where
+                                any of them can edit, refresh, disable, convert or delete it for everyone. When off, only
+                                administrators manage it; each user still gets their own playlist.</div>
+                        </div>
 
                             <h3 class="sectionTitle" style="margin-top: 1.5em;">Presentation</h3>
                         <div id="groupIntoCollectionsContainer" class="checkboxList paperList collection-only-field"
