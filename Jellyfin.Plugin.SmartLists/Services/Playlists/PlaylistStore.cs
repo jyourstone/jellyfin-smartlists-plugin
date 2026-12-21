@@ -65,6 +65,8 @@ namespace Jellyfin.Plugin.SmartLists.Services.Playlists
             var result = allPlaylists.FirstOrDefault(p => string.Equals(p.Id, id.ToString(), StringComparison.OrdinalIgnoreCase));
             if (result != null)
             {
+                // The scan does not fold the legacy single-user fields into UserPlaylists; the direct load does
+                MigrateToUserPlaylists(result);
                 _logger?.LogDebug("PlaylistStore.GetByIdAsync (fallback): Loaded playlist {Name} with {ImageCount} custom images",
                     result.Name, result.CustomImages?.Count ?? 0);
             }
@@ -78,8 +80,39 @@ namespace Jellyfin.Plugin.SmartLists.Services.Playlists
             return playlists;
         }
 
+        public Task<SmartPlaylistDto> SaveAsync(SmartPlaylistDto smartPlaylist)
+            => SmartListFileSystem.WithConfigWriteLockAsync(() => SaveCoreAsync(smartPlaylist));
+
+        public Task<SmartPlaylistDto?> SaveExistingAsync(SmartPlaylistDto smartPlaylist, Action<SmartPlaylistDto> reconcileWithStored)
+            => SmartListFileSystem.WithConfigWriteLockAsync<SmartPlaylistDto?>(async () =>
+            {
+                ArgumentNullException.ThrowIfNull(smartPlaylist);
+                ArgumentNullException.ThrowIfNull(reconcileWithStored);
+
+                if (!Guid.TryParse(smartPlaylist.Id, out var id) || await GetByIdAsync(id).ConfigureAwait(false) is not { } stored)
+                {
+                    return null;
+                }
+
+                reconcileWithStored(stored);
+                return await SaveCoreAsync(smartPlaylist).ConfigureAwait(false);
+            });
+
+        public Task<SmartPlaylistDto?> UpdateAsync(Guid id, Action<SmartPlaylistDto> update)
+            => SmartListFileSystem.WithConfigWriteLockAsync<SmartPlaylistDto?>(async () =>
+            {
+                var latest = await GetByIdAsync(id).ConfigureAwait(false);
+                if (latest == null)
+                {
+                    return null;
+                }
+
+                update(latest);
+                return await SaveCoreAsync(latest).ConfigureAwait(false);
+            });
+
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA3003:Review code for file path injection vulnerabilities", Justification = "Playlist ID is validated as GUID before use in file paths, preventing path injection")]
-        public async Task<SmartPlaylistDto> SaveAsync(SmartPlaylistDto smartPlaylist)
+        private async Task<SmartPlaylistDto> SaveCoreAsync(SmartPlaylistDto smartPlaylist)
         {
             ArgumentNullException.ThrowIfNull(smartPlaylist);
 
@@ -149,7 +182,16 @@ namespace Jellyfin.Plugin.SmartLists.Services.Playlists
             return smartPlaylist;
         }
 
+        // Under the config write lock, so a delete cannot land between SaveExistingAsync's check that the
+        // list is still there and its write, which would bring the list back
         public Task DeleteAsync(Guid id)
+            => SmartListFileSystem.WithConfigWriteLockAsync(async () =>
+            {
+                await DeleteCoreAsync(id).ConfigureAwait(false);
+                return true;
+            });
+
+        private Task DeleteCoreAsync(Guid id)
         {
             // Validate GUID format to prevent path injection
             if (id == Guid.Empty)

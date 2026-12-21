@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.SmartLists.Core.Enums;
 using Jellyfin.Plugin.SmartLists.Core.Models;
@@ -78,8 +79,28 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
             Converters = { new JsonStringEnumConverter() }
         };
 
+        // ponytail: one lock for every list's config; per-list locks if config writes ever contend.
+        private static readonly SemaphoreSlim _configWriteLock = new(1, 1);
+
         private readonly string _legacyBasePath;
         private readonly ILogger<SmartListFileSystem>? _logger;
+
+        /// <summary>
+        /// Runs a config write on its own. Two saves of one list share its config.json.tmp, and a store's
+        /// read-modify-write must not interleave with another save. Not reentrant.
+        /// </summary>
+        internal static async Task<T> WithConfigWriteLockAsync<T>(Func<Task<T>> write)
+        {
+            await _configWriteLock.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                return await write().ConfigureAwait(false);
+            }
+            finally
+            {
+                _configWriteLock.Release();
+            }
+        }
 
         public SmartListFileSystem(IServerApplicationPaths serverApplicationPaths, ILogger<SmartListFileSystem>? logger = null)
         {

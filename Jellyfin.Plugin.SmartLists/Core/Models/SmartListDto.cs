@@ -210,6 +210,22 @@ namespace Jellyfin.Plugin.SmartLists.Core.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public bool? Favorite { get; set; }
 
+        /// <summary>Records the file of a custom image of the given type.</summary>
+        public void SetCustomImage(string imageType, string fileName)
+        {
+            CustomImages ??= new Dictionary<string, string>();
+            CustomImages[imageType] = fileName;
+        }
+
+        /// <summary>Forgets the custom image of the given type; no custom images at all is stored as null.</summary>
+        public void RemoveCustomImage(string imageType)
+        {
+            if (CustomImages != null && CustomImages.Remove(imageType) && CustomImages.Count == 0)
+            {
+                CustomImages = null;
+            }
+        }
+
         /// <summary>
         /// Migrates legacy IsPlayed rules to PlaybackStatus, and the legacy HideWhenEmpty bool
         /// to MinItems. Called after deserialization.

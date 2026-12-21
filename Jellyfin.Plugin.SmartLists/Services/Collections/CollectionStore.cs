@@ -71,8 +71,39 @@ namespace Jellyfin.Plugin.SmartLists.Services.Collections
             return collections;
         }
 
+        public Task<SmartCollectionDto> SaveAsync(SmartCollectionDto smartCollection)
+            => SmartListFileSystem.WithConfigWriteLockAsync(() => SaveCoreAsync(smartCollection));
+
+        public Task<SmartCollectionDto?> SaveExistingAsync(SmartCollectionDto smartCollection, Action<SmartCollectionDto> reconcileWithStored)
+            => SmartListFileSystem.WithConfigWriteLockAsync<SmartCollectionDto?>(async () =>
+            {
+                ArgumentNullException.ThrowIfNull(smartCollection);
+                ArgumentNullException.ThrowIfNull(reconcileWithStored);
+
+                if (!Guid.TryParse(smartCollection.Id, out var id) || await GetByIdAsync(id).ConfigureAwait(false) is not { } stored)
+                {
+                    return null;
+                }
+
+                reconcileWithStored(stored);
+                return await SaveCoreAsync(smartCollection).ConfigureAwait(false);
+            });
+
+        public Task<SmartCollectionDto?> UpdateAsync(Guid id, Action<SmartCollectionDto> update)
+            => SmartListFileSystem.WithConfigWriteLockAsync<SmartCollectionDto?>(async () =>
+            {
+                var latest = await GetByIdAsync(id).ConfigureAwait(false);
+                if (latest == null)
+                {
+                    return null;
+                }
+
+                update(latest);
+                return await SaveCoreAsync(latest).ConfigureAwait(false);
+            });
+
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA3003:Review code for file path injection vulnerabilities", Justification = "Collection ID is validated as GUID before use in file paths, preventing path injection")]
-        public async Task<SmartCollectionDto> SaveAsync(SmartCollectionDto smartCollection)
+        private async Task<SmartCollectionDto> SaveCoreAsync(SmartCollectionDto smartCollection)
         {
             ArgumentNullException.ThrowIfNull(smartCollection);
 
@@ -129,7 +160,16 @@ namespace Jellyfin.Plugin.SmartLists.Services.Collections
             return smartCollection;
         }
 
+        // Under the config write lock, so a delete cannot land between SaveExistingAsync's check that the
+        // list is still there and its write, which would bring the list back
         public Task DeleteAsync(Guid id)
+            => SmartListFileSystem.WithConfigWriteLockAsync(async () =>
+            {
+                await DeleteCoreAsync(id).ConfigureAwait(false);
+                return true;
+            });
+
+        private Task DeleteCoreAsync(Guid id)
         {
             // Validate GUID format to prevent path injection
             if (id == Guid.Empty)
