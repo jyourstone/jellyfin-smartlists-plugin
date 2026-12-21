@@ -104,15 +104,11 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                 var requestUrl = $"{ApiBaseUrl}{apiPath}?api_key={Uri.EscapeDataString(tmdbApiKey)}&page={page}";
                 using var response = await httpClient.GetAsync(requestUrl, cancellationToken).ConfigureAwait(false);
 
+                // Also on a later page: the pages already read returned as complete would drop the rest from the smart list
                 if (!response.IsSuccessStatusCode)
                 {
-                    if (totalFetched == 0)
-                    {
-                        throw new HttpRequestException(
-                            $"TMDB API returned {response.StatusCode} for {apiPath}");
-                    }
-
-                    break;
+                    throw new HttpRequestException(
+                        $"TMDB API returned {response.StatusCode} for {apiPath}");
                 }
 
                 var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
@@ -172,15 +168,11 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                 var requestUrl = $"{ApiBaseUrl}{apiPath}?api_key={Uri.EscapeDataString(tmdbApiKey)}&page={page}";
                 using var response = await httpClient.GetAsync(requestUrl, cancellationToken).ConfigureAwait(false);
 
+                // Also on a later page: the pages already read returned as complete would drop the rest from the smart list
                 if (!response.IsSuccessStatusCode)
                 {
-                    if (totalFetched == 0)
-                    {
-                        throw new HttpRequestException(
-                            $"TMDB API returned {response.StatusCode} for {apiPath}");
-                    }
-
-                    break;
+                    throw new HttpRequestException(
+                        $"TMDB API returned {response.StatusCode} for {apiPath}");
                 }
 
                 var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);

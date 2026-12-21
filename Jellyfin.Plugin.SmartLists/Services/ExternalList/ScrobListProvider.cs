@@ -71,10 +71,8 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
         }
 
         /// <inheritdoc />
-        public async Task<ExternalListResult> FetchListAsync(string url, CancellationToken cancellationToken, int maxItems = 0)
+        public Task<ExternalListResult> FetchListAsync(string url, CancellationToken cancellationToken, int maxItems = 0)
         {
-            var result = new ExternalListResult();
-
             var serverUrl = Plugin.Instance?.Configuration?.ScrobServerUrl;
             if (string.IsNullOrWhiteSpace(serverUrl))
             {
@@ -88,6 +86,16 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                 throw new InvalidOperationException(
                     "Scrob API key is not configured. Set the API key in Settings > External Lists.");
             }
+
+            return FetchListAsync(url, serverUrl, apiKey, maxItems, cancellationToken);
+        }
+
+        /// <summary>
+        /// Fetches the list from the given server with the given API key.
+        /// </summary>
+        internal async Task<ExternalListResult> FetchListAsync(string url, string serverUrl, string apiKey, int maxItems, CancellationToken cancellationToken)
+        {
+            var result = new ExternalListResult();
 
             var listId = ParseListId(url);
             if (listId == null)

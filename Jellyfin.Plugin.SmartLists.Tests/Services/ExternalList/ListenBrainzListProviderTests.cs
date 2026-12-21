@@ -221,6 +221,30 @@ public class ListenBrainzListProviderTests
         await Assert.ThrowsAnyAsync<JsonException>(() => Fetch(api, "https://listenbrainz.org/playlist/" + Mbid));
     }
 
+    // A 200 answer without a playlist object is not an empty playlist: it fails the fetch.
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"playlist":null}""")]
+    [InlineData("""{"code":404,"error":"Cannot find playlist"}""")]
+    public async Task FetchList_ResponseWithoutAPlaylist_Throws(string body)
+    {
+        var api = new StubHttp(new() { [PlaylistPath] = (HttpStatusCode.OK, body) });
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => Fetch(api, "https://listenbrainz.org/playlist/" + Mbid));
+    }
+
+    // A playlist with no tracks is an empty result.
+    [Fact]
+    public async Task FetchList_PlaylistWithoutTracks_IsAnEmptyResult()
+    {
+        var api = new StubHttp(new() { [PlaylistPath] = (HttpStatusCode.OK, Playlist()) });
+
+        var result = await Fetch(api, "https://listenbrainz.org/playlist/" + Mbid);
+
+        Assert.Equal(0, result.TotalItems);
+        Assert.True(result.IsComplete);
+    }
+
     // Rate limited: one retry after the advertised reset window. The window here is 0 s, so nothing waits.
     [Fact]
     public async Task FetchList_RateLimitedOnce_RetriesAndSucceeds()

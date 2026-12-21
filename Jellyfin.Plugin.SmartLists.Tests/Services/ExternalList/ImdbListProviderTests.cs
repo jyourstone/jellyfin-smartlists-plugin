@@ -303,6 +303,34 @@ public class ImdbListProviderTests
         Assert.Equal(3, result.TotalItems);
     }
 
+    // IMDb answers a private or deleted list, or a wrong id, with "list": null. That is a failed fetch, not
+    // an empty list, on the first page or a later one.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FetchList_UserListNotReturned_Throws(bool onLaterPage)
+    {
+        const string page1 = """{"data":{"list":{"items":{"edges":[{"node":{"item":{"id":"tt1160419"}}}],"pageInfo":{"hasNextPage":true,"endCursor":"p2"}}}}}""";
+        const string noList = """{"data":{"list":null}}""";
+        var api = GraphQl(query => (HttpStatusCode.OK, onLaterPage && !query.Contains("after:\"p2\"", StringComparison.Ordinal) ? page1 : noList));
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => Fetch(api, "https://www.imdb.com/list/ls000000001/"));
+
+        Assert.Equal(onLaterPage ? 2 : 1, api.Requests.Count);
+    }
+
+    // A list that exists but holds no titles is an empty result.
+    [Fact]
+    public async Task FetchList_UserListWithoutItems_IsAnEmptyResult()
+    {
+        var api = GraphQl(_ => (HttpStatusCode.OK, """{"data":{"list":{"items":{"edges":[],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}}"""));
+
+        var result = await Fetch(api, "https://www.imdb.com/list/ls000000001/");
+
+        Assert.Equal(0, result.TotalItems);
+        Assert.True(result.IsComplete);
+    }
+
     private static string SearchPage(IEnumerable<string> ids, bool hasNextPage, string? endCursor = null)
         => "{\"data\":{\"advancedTitleSearch\":{\"edges\":["
             + string.Join(",", ids.Select(id => "{\"node\":{\"title\":{\"id\":\"" + id + "\"}}}"))

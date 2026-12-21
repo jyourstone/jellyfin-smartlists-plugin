@@ -65,12 +65,6 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
             // Step 1: Scrape list pages for film slugs
             var filmSlugs = await FetchAllFilmSlugsAsync(url, maxItems, cancellationToken).ConfigureAwait(false);
 
-            if (filmSlugs.Count == 0)
-            {
-                _logger.LogWarning("No films found on Letterboxd list: {Url}", url);
-                return result;
-            }
-
             _logger.LogInformation("Found {Count} films on Letterboxd list, resolving TMDB IDs...", filmSlugs.Count);
 
             // Step 2: Resolve TMDB IDs for each film (with concurrency limit and caching)
@@ -108,8 +102,15 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
 
                 var html = await FetchPageAsync(currentPageUrl, cancellationToken).ConfigureAwait(false);
 
-                // Extract film slugs from data-target-link attributes
+                // Extract film slugs from data-target-link attributes. A page without any (a bot-challenge page,
+                // changed markup) could not be read: returning it as an empty or shortened list would empty the smart list
                 var matches = FilmTargetLinkPattern().Matches(html);
+                if (matches.Count == 0)
+                {
+                    throw new HttpRequestException(
+                        string.Format(CultureInfo.InvariantCulture, "Letterboxd returned a page without any films for {0}", currentPageUrl));
+                }
+
                 foreach (Match match in matches)
                 {
                     slugs.Add(match.Groups[1].Value);

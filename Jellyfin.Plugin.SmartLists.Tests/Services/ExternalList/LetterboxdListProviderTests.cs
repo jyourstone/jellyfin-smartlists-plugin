@@ -91,4 +91,34 @@ public class LetterboxdListProviderTests
         Assert.Equal(["/dave/watchlist/", "/dave/watchlist/page/2/"], api.Paths);
         Assert.All(api.Requests, r => Assert.Equal("letterboxd.com", r.Uri.Host));
     }
+
+    private const string ChallengePage = "<html><head><title>Just a moment...</title></head><body></body></html>";
+
+    // A list page that answers 200 without a single film (a bot-challenge page, changed markup) is a page
+    // that could not be read, not an empty list: the fetch fails instead of emptying the smart list.
+    [Fact]
+    public async Task FetchList_ListPageWithoutFilms_Throws()
+    {
+        var api = new StubHttp(new() { ["/dave/list/official-top-250/"] = (HttpStatusCode.OK, ChallengePage) });
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => Fetch(api, "https://letterboxd.com/dave/list/official-top-250"));
+
+        Assert.Single(api.Requests);
+    }
+
+    // The same on a later page: the films already read are not returned as if they were the whole list.
+    // (Before the fix this test reaches film resolution and waits the provider's 350 ms delay once.)
+    [Fact]
+    public async Task FetchList_LaterListPageWithoutFilms_ThrowsBeforeResolvingAnyFilm()
+    {
+        var api = new StubHttp(new()
+        {
+            ["/dave/watchlist/"] = (HttpStatusCode.OK, ListPage("/dave/watchlist/page/2/", "dune-2021")),
+            ["/dave/watchlist/page/2/"] = (HttpStatusCode.OK, ChallengePage),
+        });
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => Fetch(api, "https://letterboxd.com/dave/watchlist/"));
+
+        Assert.Equal(["/dave/watchlist/", "/dave/watchlist/page/2/"], api.Paths);
+    }
 }

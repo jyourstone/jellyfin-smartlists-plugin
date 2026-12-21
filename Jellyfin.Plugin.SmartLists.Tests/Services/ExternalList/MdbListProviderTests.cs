@@ -118,6 +118,34 @@ public class MdbListProviderTests
         Assert.Equal(expected, result.TotalItems);
     }
 
+    // An error envelope sent with status 200 is a failed request too, not an empty list or chart.
+    [Theory]
+    [InlineData("https://mdblist.com/lists/jxduffy/star-wars", "/lists/jxduffy/star-wars/items")]
+    [InlineData("https://mdblist.com/lists/official/movies/justwatch-streaming-charts", "/justwatch/streaming-charts/movie")]
+    public async Task FetchList_ErrorEnvelopeWithStatus200_Throws(string url, string path)
+    {
+        var api = new StubHttp(new() { [path] = (HttpStatusCode.OK, """{"error": "Invalid API key!"}""") });
+
+        var ex = await Assert.ThrowsAsync<HttpRequestException>(() => Fetch(api, url));
+
+        Assert.Contains("Invalid API key!", ex.Message, StringComparison.Ordinal);
+    }
+
+    // A URL on mdblist.com that is not a list the provider can read fails before any request, like every
+    // other provider's unsupported URL, instead of reading as an empty list.
+    [Theory]
+    [InlineData("https://mdblist.com/lists/jxduffy")]
+    [InlineData("https://mdblist.com/")]
+    [InlineData("https://mdblist.com/movie/tt0770828")]
+    public async Task FetchList_UnparseableUrl_ThrowsWithoutARequest(string url)
+    {
+        var api = StubHttp.Answering(_ => null);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Fetch(api, url));
+
+        Assert.Empty(api.Requests);
+    }
+
     // The JustWatch chart has its own endpoint and follows the same rule.
     [Fact]
     public async Task FetchList_FailedJustWatchChartRequest_Throws()

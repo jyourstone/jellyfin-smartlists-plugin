@@ -225,6 +225,40 @@ public class TmdbListProviderTests
         await Assert.ThrowsAsync<HttpRequestException>(() => TmdbListProvider.FetchCollectionAsync(client, "/collection/10", "k", new ExternalListResult(), 0, CancellationToken.None));
     }
 
+    // A later page that fails is a failed fetch too: the pages already read are not the whole list, and
+    // returning them as complete would drop the rest from the smart list.
+    [Theory]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    public async Task FailedLaterPage_Throws(HttpStatusCode status)
+    {
+        var userList = StubHttp.Answering(r => r.Query("page") == "1"
+            ? new StubResponse(HttpStatusCode.OK, """{"items": [{"id": 550, "title": "Fight Club"}], "total_pages": 2}""")
+            : new StubResponse(status));
+        var chart = StubHttp.Answering(r => r.Query("page") == "1"
+            ? new StubResponse(HttpStatusCode.OK, """{"page": 1, "results": [{"id": 603, "title": "The Matrix"}], "total_pages": 2}""")
+            : new StubResponse(status));
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => TmdbListProvider.FetchUserListAsync(userList.CreateClient("TmdbList"), "/list/1", "k", new ExternalListResult(), 0, CancellationToken.None));
+        await Assert.ThrowsAsync<HttpRequestException>(() => TmdbListProvider.FetchPaginatedAsync(chart.CreateClient("TmdbList"), "/movie/popular", "k", new ExternalListResult(), 500, 0, ExternalListItemKind.Movie, CancellationToken.None));
+
+        Assert.Equal(["1", "2"], userList.Requests.Select(r => r.Query("page")));
+        Assert.Equal(["1", "2"], chart.Requests.Select(r => r.Query("page")));
+    }
+
+    // A list TMDB returns with no items is an empty result, not a failure.
+    [Fact]
+    public async Task FetchUserList_EmptyList_IsAnEmptyResult()
+    {
+        var api = Pages("/list/1", """{"items": [], "total_pages": 1, "total_results": 0}""");
+        var result = new ExternalListResult();
+
+        await TmdbListProvider.FetchUserListAsync(api.CreateClient("TmdbList"), "/list/1", "k", result, 0, CancellationToken.None);
+
+        Assert.Equal(0, result.TotalItems);
+        Assert.Empty(result.Entries);
+    }
+
     [Fact]
     public async Task UnreadableFirstPage_Throws()
     {

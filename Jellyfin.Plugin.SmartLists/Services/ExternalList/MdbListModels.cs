@@ -20,6 +20,12 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
 
         [JsonPropertyName("pagination")]
         public MdbListPagination? Pagination { get; set; }
+
+        /// <summary>
+        /// Gets or sets the message of an error envelope, which can come with status 200.
+        /// </summary>
+        [JsonPropertyName("error")]
+        public string? Error { get; set; }
     }
 
     /// <summary>
@@ -96,5 +102,11 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
     {
         [JsonPropertyName("results")]
         public MdbListItem[]? Results { get; set; }
+
+        /// <summary>
+        /// Gets or sets the message of an error envelope, which can come with status 200.
+        /// </summary>
+        [JsonPropertyName("error")]
+        public string? Error { get; set; }
     }
 }

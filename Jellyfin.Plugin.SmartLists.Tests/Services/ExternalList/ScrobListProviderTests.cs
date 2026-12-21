@@ -81,8 +81,9 @@ public class ScrobListProviderTests
     }
 
     // ---------------------------------------------------------------------------------
-    // The fetch reads the server URL and API key from Plugin.Instance, which is null in tests, so
-    // only its refusal without them is reachable here; the helpers it reports through are tested directly.
+    // The public fetch reads the server URL and API key from Plugin.Instance, which is null in tests,
+    // so only its refusal without them is reachable through it; the request itself is reached through
+    // the internal overload that takes them, and the helpers it reports through are tested directly.
     // ---------------------------------------------------------------------------------
 
     [Fact]
@@ -95,6 +96,37 @@ public class ScrobListProviderTests
 
         Assert.Contains("server URL", ex.Message, StringComparison.Ordinal);
         Assert.Empty(api.Requests);
+    }
+
+    private static Task<ExternalListResult> Fetch(StubHttp api)
+        => new ScrobListProvider(api, NullLogger<ScrobListProvider>.Instance).FetchListAsync("https://scrob.example/list/12", "https://scrob.example/", "key", 0, CancellationToken.None);
+
+    // Every failure is thrown: a refused request, a body that is not a Scrob list, or an error envelope
+    // without items. Bodies are hand-written from ScrobListResponse; none is a captured live response.
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound, """{"error":"Not found"}""")]
+    [InlineData(HttpStatusCode.InternalServerError, "")]
+    [InlineData(HttpStatusCode.OK, "<html>Bad Gateway</html>")]
+    [InlineData(HttpStatusCode.OK, """{"error":"Unauthorized"}""")]
+    public async Task FetchList_FailedOrUnreadableResponse_Throws(HttpStatusCode status, string body)
+    {
+        var api = new StubHttp(new() { ["/api/proxy/lists/12"] = (status, body) });
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Fetch(api));
+
+        Assert.Equal("key", Assert.Single(api.Requests).Header("X-Api-Key"));
+    }
+
+    // A list with no items is an empty result.
+    [Fact]
+    public async Task FetchList_ListWithoutItems_IsAnEmptyResult()
+    {
+        var api = new StubHttp(new() { ["/api/proxy/lists/12"] = (HttpStatusCode.OK, """{"items":[]}""") });
+
+        var result = await Fetch(api);
+
+        Assert.Equal(0, result.TotalItems);
+        Assert.True(result.IsComplete);
     }
 
     [Theory]

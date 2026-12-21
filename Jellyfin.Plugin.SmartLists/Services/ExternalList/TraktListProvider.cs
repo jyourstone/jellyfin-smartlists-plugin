@@ -42,7 +42,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
         }
 
         /// <inheritdoc />
-        public async Task<ExternalListResult> FetchListAsync(string url, CancellationToken cancellationToken, int maxItems = 0)
+        public Task<ExternalListResult> FetchListAsync(string url, CancellationToken cancellationToken, int maxItems = 0)
         {
             var clientId = Plugin.Instance?.Configuration?.TraktClientId ?? string.Empty;
             if (string.IsNullOrWhiteSpace(clientId))
@@ -51,6 +51,16 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                     "Trakt client ID is not configured. Set the client ID in Settings > External Lists.");
             }
 
+            return FetchListAsync(url, clientId, maxItems, cancellationToken);
+        }
+
+        /// <summary>
+        /// Fetches the list with the given client ID. A page that fails or cannot be read is thrown, never
+        /// returned as an empty or shortened list: ExternalListService then leaves the smart lists unchanged
+        /// and reports the URL, where a partial or empty result would replace them.
+        /// </summary>
+        internal async Task<ExternalListResult> FetchListAsync(string url, string clientId, int maxItems, CancellationToken cancellationToken)
+        {
             var result = new ExternalListResult();
 
             // Determine which API endpoint to call based on the URL
@@ -86,15 +96,10 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
 
                     using var response = await httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
 
+                    // Also on a later page: the pages already read returned as complete would drop the rest from the smart list
                     if (!response.IsSuccessStatusCode)
                     {
-                        if (totalFetched == 0)
-                        {
-                            throw new HttpRequestException(DescribeFailure(response.StatusCode, apiPath));
-                        }
-
-                        _logger.LogWarning("Trakt API returned {StatusCode} on page {Page}, stopping pagination", response.StatusCode, page);
-                        break;
+                        throw new HttpRequestException(DescribeFailure(response.StatusCode, apiPath));
                     }
 
                     var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
@@ -138,14 +143,6 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
             {
                 _logger.LogDebug("Trakt fetch cancelled for {Url}", url);
                 throw;
-            }
-            catch (HttpRequestException)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Unexpected error fetching Trakt list: {Url}", url);
             }
 
             result.TotalItems = totalFetched;
