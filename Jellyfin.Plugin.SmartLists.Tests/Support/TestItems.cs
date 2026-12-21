@@ -93,6 +93,21 @@ public class TestLibraryManager : DispatchProxy
     internal static readonly ConcurrentDictionary<Guid, List<Guid>> LocalAlternateVersionIds = new();
     internal static readonly ConcurrentDictionary<Guid, List<Video>> LinkedAlternateVersions = new();
 
+    /// <summary>
+    /// Answers the bulk <c>GetItemList</c> that <c>Folder.GetLinkedChildren()</c> issues (<c>ItemIds</c> set,
+    /// no <c>ParentId</c>) - how a BoxSet's children resolve on the reflection path SmartList's
+    /// nested-collection walk takes. Answered only when EVERY requested id is registered here, so no
+    /// other query changes behaviour.
+    /// </summary>
+    internal static readonly ConcurrentDictionary<Guid, BaseItem> LinkedItems = new();
+
+    /// <summary>
+    /// Answers <c>GetPeople(InternalPeopleQuery)</c>, keyed by the query's <c>ItemId</c>: the people of a
+    /// Similar To reference item, and of any item whose people are not seeded in the refresh cache.
+    /// Unregistered ids still throw.
+    /// </summary>
+    internal static readonly ConcurrentDictionary<Guid, List<PersonInfo>> People = new();
+
     /// <summary>Total <c>GetItemById</c> calls recorded for the given ids.</summary>
     internal static int CallsFor(params Guid[] ids)
         => ids.Sum(id => GetItemByIdCalls.TryGetValue(id, out var count) ? count : 0);
@@ -118,6 +133,18 @@ public class TestLibraryManager : DispatchProxy
         if (targetMethod?.Name == "GetItemList" && args is { Length: 1 } && args[0] is InternalItemsQuery { IncludeItemTypes: [BaseItemKind.MusicArtist] })
         {
             return Artists.Values.ToList();
+        }
+
+        if (targetMethod?.Name == "GetItemList" && args is { Length: 1 } && args[0] is InternalItemsQuery { ItemIds.Length: > 0 } linkedQuery
+            && linkedQuery.ParentId == Guid.Empty && linkedQuery.ItemIds.All(LinkedItems.ContainsKey))
+        {
+            return linkedQuery.ItemIds.Select(itemId => LinkedItems[itemId]).ToList();
+        }
+
+        if (targetMethod?.Name == "GetPeople" && args is { Length: 1 } && args[0] is InternalPeopleQuery peopleQuery
+            && People.TryGetValue(peopleQuery.ItemId, out var people))
+        {
+            return people;
         }
 
         if (targetMethod?.Name == "GetItemList" && args is { Length: 1 } && args[0] is InternalItemsQuery query && query.ParentId != Guid.Empty)
