@@ -2609,16 +2609,12 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                         return BadRequest(new { message = $"Cannot refresh disabled playlist '{playlist.Name}'. Please enable the playlist first." });
                     }
                     
-                    var (success, message, jellyfinPlaylistId) = await _manualRefreshService.RefreshSinglePlaylistAsync(playlist);
+                    // Only queues the refresh. The queue records what the refresh produces; saving the copy
+                    // loaded above would overwrite whatever was saved since.
+                    var (success, message, _) = await _manualRefreshService.RefreshSinglePlaylistAsync(playlist);
 
                     if (success)
                     {
-                        if (!string.IsNullOrEmpty(jellyfinPlaylistId))
-                        {
-                            playlist.JellyfinPlaylistId = jellyfinPlaylistId;
-                        }
-
-                        await playlistStore.SaveAsync(playlist);
                         return Ok(new { message });
                     }
                     else
@@ -2652,16 +2648,11 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                         return BadRequest(new { message = $"Cannot refresh disabled collection '{collection.Name}'. Please enable the collection first." });
                     }
                     
-                    var (success, message, jellyfinCollectionId) = await _manualRefreshService.RefreshSingleCollectionAsync(collection);
+                    // Only queues the refresh; see the playlist branch above
+                    var (success, message, _) = await _manualRefreshService.RefreshSingleCollectionAsync(collection);
 
                     if (success)
                     {
-                        if (!string.IsNullOrEmpty(jellyfinCollectionId))
-                        {
-                            collection.JellyfinCollectionId = jellyfinCollectionId;
-                        }
-
-                        await collectionStore.SaveAsync(collection);
                         return Ok(new { message });
                     }
                     else

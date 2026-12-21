@@ -108,6 +108,31 @@ public sealed class SmartListStoreUpdateTests : IDisposable
     }
 
     [Fact]
+    public async Task Delete_WaitsForAConfigWriteInProgress()
+    {
+        // An edit checks that the list is still there and then writes it, as one step under the config write
+        // lock. A delete that did not wait for that step could land in the middle of it, and the write would
+        // bring the list back.
+        var store = new PlaylistStore(_fileSystem);
+        var id = Guid.NewGuid();
+        await store.SaveAsync(NewPlaylist(id));
+        Task? delete = null;
+
+        await SmartListFileSystem.WithConfigWriteLockAsync(async () =>
+        {
+            delete = Task.Run(() => store.DeleteAsync(id));
+            await Task.Delay(200);
+
+            Assert.False(delete.IsCompleted);
+            Assert.NotNull(await store.GetByIdAsync(id));
+            return true;
+        });
+
+        await delete!;
+        Assert.Null(await store.GetByIdAsync(id));
+    }
+
+    [Fact]
     public async Task EditOfAListConvertedMeanwhile_DoesNotOverwriteTheNewType()
     {
         var id = Guid.NewGuid();

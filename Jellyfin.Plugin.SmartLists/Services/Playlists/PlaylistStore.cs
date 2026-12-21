@@ -182,7 +182,16 @@ namespace Jellyfin.Plugin.SmartLists.Services.Playlists
             return smartPlaylist;
         }
 
+        // Under the config write lock, so a delete cannot land between SaveExistingAsync's check that the
+        // list is still there and its write, which would bring the list back
         public Task DeleteAsync(Guid id)
+            => SmartListFileSystem.WithConfigWriteLockAsync(async () =>
+            {
+                await DeleteCoreAsync(id).ConfigureAwait(false);
+                return true;
+            });
+
+        private Task DeleteCoreAsync(Guid id)
         {
             // Validate GUID format to prevent path injection
             if (id == Guid.Empty)
