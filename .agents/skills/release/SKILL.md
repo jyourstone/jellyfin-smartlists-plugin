@@ -222,7 +222,7 @@ Do not include a title line here — that's assembled separately in step 6.
 
 #### Fold in the Unreleased section
 
-`docs/content/changelog.md` opens with an `## Unreleased` section. It is where user-facing notes are written **when the change is made**, not at release time — behaviour changes that commit messages and PR titles cannot express on their own ("your existing lists will return fewer items after this upgrade").
+`docs/content/changelog/rc.md` opens with an `## Unreleased` section. It is where user-facing notes are written **when the change is made**, not at release time — behaviour changes that commit messages and PR titles cannot express on their own ("your existing lists will return fewer items after this upgrade").
 
 Read it and merge its content into the generated changelog. It is hand-written and describes impact, so **prefer its wording over anything derived from commit messages** where the two overlap. If the section is empty or absent, carry on with the generated changelog alone.
 
@@ -312,7 +312,7 @@ The `## Unreleased` section always lives on `rc.md`, since RCs are what its cont
 Then commit and push **on `main`** (switching branches first if the release is a `stable` and you are standing on `12-release`):
 
 ```bash
-git add docs/content/changelog.md
+git add docs/content/changelog/rc.md docs/content/changelog/stable.md
 git commit -m "docs: changelog for <new-version>"
 git push origin main
 ```
