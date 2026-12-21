@@ -340,7 +340,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
         /// <summary>
         /// Processes a single queue item
         /// </summary>
-        private async Task ProcessQueueItemAsync(RefreshQueueItem item, CancellationToken cancellationToken)
+        internal async Task ProcessQueueItemAsync(RefreshQueueItem item, CancellationToken cancellationToken)
         {
             var stopwatch = System.Diagnostics.Stopwatch.StartNew();
             var listId = item.ListId;
@@ -748,7 +748,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
         /// (see <see cref="RefreshWriteBack"/>, #593). Throws when the list is still there but its config
         /// cannot be read, so the operation is not reported as a success while what it wrote is unrecorded.
         /// </summary>
-        private async Task SaveRefreshStateAsync<TDto>(ISmartListStore<TDto> store, TDto refreshed, Action<TDto, TDto> copyRefreshState)
+        internal async Task SaveRefreshStateAsync<TDto>(ISmartListStore<TDto> store, TDto refreshed, Action<TDto, TDto> copyRefreshState)
             where TDto : SmartListDto
         {
             var saved = Guid.TryParse(refreshed.Id, out var listId)
