@@ -215,7 +215,7 @@ test('getPeopleFieldDisplayName: people roles read "People (role)", other fields
     assert.equal(SL.getPeopleFieldDisplayName('Artists'), 'Artists'); // the music field, not the people role
 });
 
-test('getPeopleFieldDisplayName: every people field the rule editor knows has a display name', { todo: 'ActorRoles has none, so a rule card shows the raw "ActorRoles"' }, function () {
+test('getPeopleFieldDisplayName: every people field the rule editor knows has a display name', function () {
     Object.keys(SL.getPeopleFieldMap()).forEach(function (field) {
         assert.match(SL.getPeopleFieldDisplayName(field), /^People \(/, field);
     });

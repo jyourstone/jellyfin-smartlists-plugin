@@ -4,6 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const path = require('node:path');
 const { loadSmartLists, pageModules, CONFIG_DIR } = require('./support/load-config');
 
 test('the admin page loads every config-*.js script, core first and init last', function () {
@@ -31,4 +32,16 @@ test('both pages load without throwing, each in its own context', function () {
     // config-status.js only ships on the admin page
     assert.equal(typeof admin.Status, 'object');
     assert.equal(user.Status, undefined);
+});
+
+// The filter's options are written out in each page, so a new media type has to be added there by hand
+test('the media type filter on both pages offers every media type a list can have, in the same order', function () {
+    const expected = ['all'].concat(Array.from(loadSmartLists().mediaTypes, function (t) { return t.Value; }));
+    ['config.html', 'user-playlists.html'].forEach(function (file) {
+        const html = fs.readFileSync(path.join(CONFIG_DIR, file), 'utf8');
+        const select = /<select id="mediaTypeFilter"[\s\S]*?<\/select>/.exec(html);
+        assert.ok(select, file + ' has no #mediaTypeFilter');
+        const values = Array.from(select[0].matchAll(/<option value="([^"]+)"/g), function (m) { return m[1]; });
+        assert.deepEqual(values, expected, file);
+    });
 });
