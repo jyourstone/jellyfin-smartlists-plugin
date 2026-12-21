@@ -15,19 +15,32 @@ tail -f dev/jellyfin-data/config/log/log_*.log | grep "Smart"
 
 # Run the test suite
 dotnet test Jellyfin.Plugin.SmartLists.Tests/Jellyfin.Plugin.SmartLists.Tests.csproj
+
+# Run the config page (JS) tests and the template validator
+node --test "Jellyfin.Plugin.SmartLists.Tests/Js/*.test.js"
+node dev/validate-templates.js
 ```
 
 The project targets `net10.0` (Jellyfin 12). The build treats all warnings as errors with `AnalysisMode=Recommended` — CA analyzer warnings (e.g. CA1822 make-static, CA1305 locale) fail the build.
 
 ### Tests
 
-Unit tests live in `Jellyfin.Plugin.SmartLists.Tests` (xunit, ~1,780 tests). They cover the pure-C# surface — the query engine (operators, prefilter resolvers, `FieldRegistry` invariants), the sort implementations in `Core/Orders/`, the external-list providers, and `Utilities/`. Every file under test is plain C# with no Jellyfin dependencies. The `CollageBuilder` tests run real SkiaSharp, so the test project carries its own SkiaSharp runtime packages (including the Linux native library for CI) — the plugin's reference is compile-only.
+Unit tests live in `Jellyfin.Plugin.SmartLists.Tests` (xunit, ~3,200 tests, about two seconds). They cover the query engine (operators, field extraction from real Jellyfin entity objects, prefilter resolvers, `FieldRegistry` invariants), the filtering pipeline in `SmartList.cs`, the sort implementations in `Core/Orders/`, the external-list providers, the list controllers, the refresh queue's bookkeeping, the stores, cleanup, backup and `Utilities/`. None of it needs a running Jellyfin. There is no mocking library: Jellyfin's services are hand-rolled `DispatchProxy` fakes under `Support/` that throw on any member a test did not stub on purpose.
+
+- `Support/TestItems.cs` — factories for real entity objects, and the process-wide `TestLibraryManager` (keyed by GUID, because test classes run in parallel).
+- `Support/ControllerHarness.cs` — builds the controllers over the real stores, image service and refresh queue in a temp folder.
+- `Support/StubHttp.cs` — fake HTTP for the list providers; provider tests never call the real services.
+- `Contracts/` — structural guards: controller authorization, upload binding, `FieldRegistry` against the field arrays in `config-core.js`, the config script rules, embedded pages.
+
+The config page scripts have their own tests in `Jellyfin.Plugin.SmartLists.Tests/Js/` (plain `node:test`, no npm packages). The shipped `config-*.js` files are loaded into a vm context in page order, and the form-to-JSON collectors, formatters, filters and escaping are checked; code that builds DOM is not covered. `dev/validate-templates.js` validates the built-in list templates.
+
+The `CollageBuilder` tests run real SkiaSharp, so the test project carries its own SkiaSharp runtime packages (including the Linux native library for CI) — the plugin's reference is compile-only.
 
 The test project targets `net10.0`, same as the plugin. Warnings-as-errors and analyzers are deliberately relaxed in the test project, since tests do things production code must not.
 
-Tests do **not** cover anything that touches Jellyfin at runtime — playlist and collection creation, refresh scheduling, or the config UI. Verify those by building and exercising the plugin against the local Jellyfin instance (<http://localhost:8096>); the `/verify` skill drives that flow.
+Tests do **not** cover what only Jellyfin itself can do — creating playlists and collections, covers, library events and schedules firing, or the config pages in a browser. Verify those by building and exercising the plugin against the local Jellyfin instance (<http://localhost:8096>); the `/verify` skill drives that flow.
 
-CI (`.github/workflows/ci.yml`) builds the plugin and runs the tests on every pull request and on pushes to `main` and `10.11-release`.
+CI (`.github/workflows/ci.yml`) builds the plugin, runs both test suites and the template validator, and writes a per-area coverage table to the job summary (informational, no threshold), on every pull request and on pushes to `main` and `10.11-release`.
 
 ## Project Structure
 
