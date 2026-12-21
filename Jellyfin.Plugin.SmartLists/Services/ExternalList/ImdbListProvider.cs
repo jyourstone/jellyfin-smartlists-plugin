@@ -411,7 +411,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
 
                 using var json = await SendGraphQlAsync(query, cancellationToken).ConfigureAwait(false);
 
-                // A list IMDb does not return is a failed fetch, not an empty list: that would empty the smart list
+                // A list IMDb does not return is a failed fetch, not an empty list
                 var listData = json.RootElement.GetProperty("data").GetProperty("list");
                 if (listData.ValueKind == JsonValueKind.Null)
                 {

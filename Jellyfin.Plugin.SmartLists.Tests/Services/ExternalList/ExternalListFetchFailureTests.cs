@@ -14,7 +14,8 @@ public class ExternalListFetchFailureTests
     private const string Failing = "https://example.test/list/down";
     private const string Working = "https://example.test/list/up";
 
-    private sealed class FakeProvider : IExternalListProvider
+    /// <summary>Fails the <see cref="Failing"/> URL with what <paramref name="fail"/> returns, by default a DNS error.</summary>
+    private sealed class FakeProvider(Func<Exception>? fail = null) : IExternalListProvider
     {
         public int Calls { get; private set; }
 
@@ -24,7 +25,7 @@ public class ExternalListFetchFailureTests
         {
             Calls++;
             return url == Failing
-                ? throw new HttpRequestException("Name or service not known")
+                ? throw (fail?.Invoke() ?? new HttpRequestException("Name or service not known"))
                 : Task.FromResult(new ExternalListResult());
         }
     }
@@ -44,6 +45,56 @@ public class ExternalListFetchFailureTests
         Assert.Equal(2, provider.Calls);
 
         Assert.Empty(await service.PreFetchListsAsync([Working], cache, CancellationToken.None));
+    }
+
+    // Whatever a provider throws, the list is failed. TaskCanceledException is how HttpClient reports a
+    // timeout: the caller's token is not cancelled, so it is a failed fetch, not a cancelled refresh.
+    [Theory]
+    [InlineData(typeof(HttpRequestException))]
+    [InlineData(typeof(InvalidOperationException))]
+    [InlineData(typeof(System.Text.Json.JsonException))]
+    [InlineData(typeof(TaskCanceledException))]
+    public async Task ProviderFailure_IsReportedAsFailed(Type failureType)
+    {
+        var failure = (Exception)Activator.CreateInstance(failureType, "boom")!;
+        var service = new ExternalListService([new FakeProvider(() => failure)], NullLogger<ExternalListService>.Instance);
+        var cache = new RefreshQueueService.RefreshCache();
+
+        Assert.Equal([Failing], await service.PreFetchListsAsync([Failing], cache, CancellationToken.None));
+        Assert.True(cache.FailedExternalLists.ContainsKey(Failing));
+    }
+
+    // A real cancellation of the refresh is not a failed list: it propagates.
+    [Fact]
+    public async Task CancelledDuringFetch_Propagates()
+    {
+        using var cts = new CancellationTokenSource();
+        var service = new ExternalListService(
+            [new FakeProvider(() =>
+            {
+                cts.Cancel();
+                return new OperationCanceledException(cts.Token);
+            })],
+            NullLogger<ExternalListService>.Instance);
+        var cache = new RefreshQueueService.RefreshCache();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.PreFetchListsAsync([Failing], cache, cts.Token));
+
+        Assert.False(cache.FailedExternalLists.ContainsKey(Failing));
+    }
+
+    // A refresh cancelled before the fetch stops with the cancellation instead of going on to filter
+    // with lists that were neither fetched nor marked failed.
+    [Fact]
+    public async Task AlreadyCancelled_ThrowsWithoutAskingTheProvider()
+    {
+        var provider = new FakeProvider();
+        var service = new ExternalListService([provider], NullLogger<ExternalListService>.Instance);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => service.PreFetchListsAsync([Working], new RefreshQueueService.RefreshCache(), new CancellationToken(canceled: true)));
+
+        Assert.Equal(0, provider.Calls);
     }
 
     [Fact]

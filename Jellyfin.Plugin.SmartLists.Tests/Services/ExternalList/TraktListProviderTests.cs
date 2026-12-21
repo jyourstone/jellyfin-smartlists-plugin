@@ -186,14 +186,17 @@ public class TraktListProviderTests
         Assert.Equal(2, api.Requests.Count);
     }
 
-    // A 200 page that is not the expected JSON (an HTML error or challenge page) fails the fetch, on the
-    // first page or a later one, instead of reading as an empty or shortened list.
+    // A 200 page that is not the expected JSON (an HTML error or challenge page, or a null body with no
+    // list in it) fails the fetch, on the first page or a later one, instead of reading as an empty or
+    // shortened list.
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task FetchList_UnreadablePage_Throws(bool onLaterPage)
+    [InlineData("<html>Bad Gateway</html>", false)]
+    [InlineData("<html>Bad Gateway</html>", true)]
+    [InlineData("null", false)]
+    [InlineData("null", true)]
+    public async Task FetchList_UnreadablePage_Throws(string body, bool onLaterPage)
     {
-        var unreadable = new StubResponse(HttpStatusCode.OK, "<html>Bad Gateway</html>");
+        var unreadable = new StubResponse(HttpStatusCode.OK, body);
         var api = StubHttp.Answering(r => r.Path != ItemsPath ? null : onLaterPage && r.Query("page") == "1" ? Page(2, Movie("tt1")) : unreadable);
 
         await Assert.ThrowsAnyAsync<System.Text.Json.JsonException>(() => Fetch(api));

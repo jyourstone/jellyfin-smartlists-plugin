@@ -419,6 +419,9 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
         /// <summary>
         /// Fetches items from the external list and returns their provider IDs.
         /// Each provider reads its own credentials from plugin configuration.
+        /// Throws when the list cannot be fetched or read in full; <see cref="ExternalListService"/> then leaves
+        /// the smart lists using it unchanged. A returned result is the whole list (up to <paramref name="maxItems"/>),
+        /// so an empty result means the list exists and is empty.
         /// </summary>
         /// <param name="url">The external list URL.</param>
         /// <param name="cancellationToken">Cancellation token.</param>

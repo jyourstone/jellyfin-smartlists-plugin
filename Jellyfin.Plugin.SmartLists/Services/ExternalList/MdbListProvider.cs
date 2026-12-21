@@ -61,9 +61,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
         }
 
         /// <summary>
-        /// Fetches the list with the given API key. A request that fails is thrown, never returned as an
-        /// empty or shortened list: ExternalListService then leaves the smart lists unchanged and reports
-        /// the URL, where an empty result would empty them (or match the whole library for "not equals").
+        /// Fetches the list with the given API key, under the <see cref="IExternalListProvider.FetchListAsync"/> contract.
         /// </summary>
         internal async Task<ExternalListResult> FetchListAsync(string url, string apiKey, int maxItems, CancellationToken cancellationToken)
         {
@@ -125,6 +123,13 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                         // Try parsing as wrapper object first (newer API format)
                         wrapper = JsonSerializer.Deserialize<MdbListResponse>(json);
                         ThrowIfError(wrapper?.Error);
+
+                        // Without any of the arrays it is not a list page, not an empty list or the end of one
+                        if (wrapper?.Movies == null && wrapper?.Shows == null && wrapper?.Episodes == null)
+                        {
+                            throw new HttpRequestException("MDBList returned a response without any items list");
+                        }
+
                         AddWrapperItems(wrapper, result, ref position);
                     }
                     catch (JsonException)
@@ -166,15 +171,6 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                 _logger.LogDebug("MDBList fetch cancelled for {Username}/{ListName}", username, listname);
                 throw;
             }
-            catch (HttpRequestException)
-            {
-                // Also on a later page: half a list returned as complete would drop the rest from the smart list
-                throw;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Unexpected error fetching MDBList {Username}/{ListName}", username, listname);
-            }
 
             result.TotalItems = position;
             result.IsComplete = maxItems <= 0 || position < maxItems;
@@ -204,7 +200,8 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
             {
                 var chart = JsonSerializer.Deserialize<MdbListJustWatchChartResponse>(json);
                 ThrowIfError(chart?.Error);
-                foreach (var item in chart?.Results ?? [])
+                var results = chart?.Results ?? throw new HttpRequestException("MDBList returned a chart response without results");
+                foreach (var item in results)
                 {
                     AddItemIds(item, result, ref position, GetItemKind(item.MediaType ?? mediaType));
                 }

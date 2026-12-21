@@ -55,6 +55,8 @@ public class LetterboxdListProviderTests
         Assert.Empty(api.Requests);
     }
 
+    private const string ChallengePage = "<html><head><title>Just a moment...</title></head><body></body></html>";
+
     // A list page Letterboxd refuses (403 from Cloudflare, rate limiting, an outage) fails the fetch.
     // The first request goes to the list URL with a trailing slash and browser-like headers.
     [Theory]
@@ -62,9 +64,10 @@ public class LetterboxdListProviderTests
     [InlineData(HttpStatusCode.NotFound)]
     [InlineData(HttpStatusCode.TooManyRequests)]
     [InlineData(HttpStatusCode.InternalServerError)]
-    public async Task FetchList_RefusedListPage_ThrowsAfterOneRequest(HttpStatusCode status)
+    [InlineData(HttpStatusCode.OK)]   // 200 without a single film (a bot-challenge page, changed markup): could not be read, not an empty list
+    public async Task FetchList_FailedListPage_ThrowsAfterOneRequest(HttpStatusCode status)
     {
-        var api = new StubHttp(new() { ["/dave/list/official-top-250/"] = (status, "<html>Just a moment...</html>") });
+        var api = new StubHttp(new() { ["/dave/list/official-top-250/"] = (status, ChallengePage) });
 
         await Assert.ThrowsAsync<HttpRequestException>(() => Fetch(api, "https://letterboxd.com/dave/list/official-top-250"));
 
@@ -77,48 +80,20 @@ public class LetterboxdListProviderTests
     // Pages are followed through the "next" link, relative to letterboxd.com, before any film page is
     // fetched. A later page that fails fails the whole fetch: the films already read are not returned
     // as if they were the whole list.
-    [Fact]
-    public async Task FetchList_FailedLaterListPage_ThrowsBeforeResolvingAnyFilm()
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "")]
+    [InlineData(HttpStatusCode.OK, ChallengePage)]   // 200 without films (without the fix it reaches film resolution and waits its 350 ms delay once)
+    public async Task FetchList_FailedLaterListPage_ThrowsBeforeResolvingAnyFilm(HttpStatusCode status, string body)
     {
         var api = new StubHttp(new()
         {
             ["/dave/watchlist/"] = (HttpStatusCode.OK, ListPage("/dave/watchlist/page/2/", "dune-2021", "the-matrix")),
-            ["/dave/watchlist/page/2/"] = (HttpStatusCode.ServiceUnavailable, string.Empty),
+            ["/dave/watchlist/page/2/"] = (status, body),
         });
 
         await Assert.ThrowsAsync<HttpRequestException>(() => Fetch(api, "https://letterboxd.com/dave/watchlist/"));
 
         Assert.Equal(["/dave/watchlist/", "/dave/watchlist/page/2/"], api.Paths);
         Assert.All(api.Requests, r => Assert.Equal("letterboxd.com", r.Uri.Host));
-    }
-
-    private const string ChallengePage = "<html><head><title>Just a moment...</title></head><body></body></html>";
-
-    // A list page that answers 200 without a single film (a bot-challenge page, changed markup) is a page
-    // that could not be read, not an empty list: the fetch fails instead of emptying the smart list.
-    [Fact]
-    public async Task FetchList_ListPageWithoutFilms_Throws()
-    {
-        var api = new StubHttp(new() { ["/dave/list/official-top-250/"] = (HttpStatusCode.OK, ChallengePage) });
-
-        await Assert.ThrowsAsync<HttpRequestException>(() => Fetch(api, "https://letterboxd.com/dave/list/official-top-250"));
-
-        Assert.Single(api.Requests);
-    }
-
-    // The same on a later page: the films already read are not returned as if they were the whole list.
-    // (Before the fix this test reaches film resolution and waits the provider's 350 ms delay once.)
-    [Fact]
-    public async Task FetchList_LaterListPageWithoutFilms_ThrowsBeforeResolvingAnyFilm()
-    {
-        var api = new StubHttp(new()
-        {
-            ["/dave/watchlist/"] = (HttpStatusCode.OK, ListPage("/dave/watchlist/page/2/", "dune-2021")),
-            ["/dave/watchlist/page/2/"] = (HttpStatusCode.OK, ChallengePage),
-        });
-
-        await Assert.ThrowsAsync<HttpRequestException>(() => Fetch(api, "https://letterboxd.com/dave/watchlist/"));
-
-        Assert.Equal(["/dave/watchlist/", "/dave/watchlist/page/2/"], api.Paths);
     }
 }

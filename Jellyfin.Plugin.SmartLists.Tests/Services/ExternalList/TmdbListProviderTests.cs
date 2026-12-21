@@ -246,6 +246,40 @@ public class TmdbListProviderTests
         Assert.Equal(["1", "2"], chart.Requests.Select(r => r.Query("page")));
     }
 
+    // A 200 answer without its items, results or parts array is not an empty list, whichever endpoint it is.
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("null")]
+    public async Task FirstAnswerWithoutItsArray_Throws(string body)
+    {
+        var client = StubHttp.Answering(_ => (HttpStatusCode.OK, body)).CreateClient("TmdbList");
+
+        await Assert.ThrowsAnyAsync<System.Text.Json.JsonException>(() => TmdbListProvider.FetchUserListAsync(client, "/list/1", "k", new ExternalListResult(), 0, CancellationToken.None));
+        await Assert.ThrowsAnyAsync<System.Text.Json.JsonException>(() => TmdbListProvider.FetchPaginatedAsync(client, "/movie/popular", "k", new ExternalListResult(), 500, 0, ExternalListItemKind.Movie, CancellationToken.None));
+        await Assert.ThrowsAnyAsync<System.Text.Json.JsonException>(() => TmdbListProvider.FetchCollectionAsync(client, "/collection/10", "k", new ExternalListResult(), 0, CancellationToken.None));
+    }
+
+    // On a later page it used to end the list early, returning the pages before it as the whole list.
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("null")]
+    public async Task LaterPageWithoutItsArray_Throws(string body)
+    {
+        var userList = StubHttp.Answering(r => r.Query("page") == "1"
+            ? new StubResponse(HttpStatusCode.OK, """{"items": [{"id": 550, "title": "Fight Club"}], "total_pages": 2}""")
+            : new StubResponse(HttpStatusCode.OK, body));
+        var chart = StubHttp.Answering(r => r.Query("page") == "1"
+            ? new StubResponse(HttpStatusCode.OK, """{"page": 1, "results": [{"id": 603, "title": "The Matrix"}], "total_pages": 2}""")
+            : new StubResponse(HttpStatusCode.OK, body));
+
+        var ex = await Assert.ThrowsAnyAsync<System.Text.Json.JsonException>(() => TmdbListProvider.FetchUserListAsync(userList.CreateClient("TmdbList"), "/list/1", "k", new ExternalListResult(), 0, CancellationToken.None));
+        await Assert.ThrowsAnyAsync<System.Text.Json.JsonException>(() => TmdbListProvider.FetchPaginatedAsync(chart.CreateClient("TmdbList"), "/movie/popular", "k", new ExternalListResult(), 500, 0, ExternalListItemKind.Movie, CancellationToken.None));
+
+        Assert.Contains("TMDB", ex.Message, StringComparison.Ordinal);
+        Assert.Equal(["1", "2"], userList.Requests.Select(r => r.Query("page")));
+        Assert.Equal(["1", "2"], chart.Requests.Select(r => r.Query("page")));
+    }
+
     // A list TMDB returns with no items is an empty result, not a failure.
     [Fact]
     public async Task FetchUserList_EmptyList_IsAnEmptyResult()

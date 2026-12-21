@@ -69,10 +69,8 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
 
             foreach (var url in urlList)
             {
-                if (cancellationToken.IsCancellationRequested)
-                {
-                    break;
-                }
+                // Throw rather than stop: the lists not fetched yet are not marked failed, so the caller must not filter with them
+                cancellationToken.ThrowIfCancellationRequested();
 
                 // Skip if already cached with a sufficient result.
                 // A complete result is always sufficient. A partial result is sufficient only
@@ -107,8 +105,9 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                     _snapshots[url] = new ExternalListSnapshot(result, DateTime.UtcNow);
                     _logger.LogDebug("Cached external list {Url}: {Count} items (complete: {IsComplete})", url, result.TotalItems, result.IsComplete);
                 }
-                catch (OperationCanceledException)
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
+                    // Only a cancelled refresh: an HttpClient timeout is also a TaskCanceledException, and is a failed fetch
                     _logger.LogDebug("External list fetch cancelled for {Url}", url);
                     throw;
                 }

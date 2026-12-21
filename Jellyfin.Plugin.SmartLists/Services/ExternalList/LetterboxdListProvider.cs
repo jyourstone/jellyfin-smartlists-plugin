@@ -103,7 +103,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                 var html = await FetchPageAsync(currentPageUrl, cancellationToken).ConfigureAwait(false);
 
                 // Extract film slugs from data-target-link attributes. A page without any (a bot-challenge page,
-                // changed markup) could not be read: returning it as an empty or shortened list would empty the smart list
+                // changed markup) could not be read
                 var matches = FilmTargetLinkPattern().Matches(html);
                 if (matches.Count == 0)
                 {

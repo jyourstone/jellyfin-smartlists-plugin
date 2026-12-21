@@ -97,6 +97,9 @@ public class MdbListProviderTests
     [InlineData(HttpStatusCode.TooManyRequests, "")]
     [InlineData(HttpStatusCode.InternalServerError, "<html>Server Error</html>")]
     [InlineData(HttpStatusCode.OK, "<html>Bad Gateway</html>")]
+    [InlineData(HttpStatusCode.OK, "{}")]                                  // no movies, shows or episodes: not a list
+    [InlineData(HttpStatusCode.OK, """{"pagination": {"has_more": false}}""")]
+    [InlineData(HttpStatusCode.OK, "null")]
     public async Task FetchList_FailedItemsRequest_Throws(HttpStatusCode status, string body)
     {
         var api = new StubHttp(new() { ["/lists/jxduffy/star-wars/items"] = (status, body) });
@@ -438,12 +441,26 @@ public class MdbListProviderTests
     [Theory]
     [InlineData(HttpStatusCode.BadGateway, "")]
     [InlineData(HttpStatusCode.OK, "<html>Bad Gateway</html>")]
+    [InlineData(HttpStatusCode.OK, "{}")]   // used to read as the end of the list
     public async Task FetchList_FailedLaterPage_Throws(HttpStatusCode status, string body)
     {
         const string page1 = """{"movies": [{"imdb_id": "tt1"}], "pagination": {"next_cursor": "c2"}}""";
         var api = StubHttp.Answering(r => r.Query("cursor") == "c2" ? new StubResponse(status, body) : ItemsPages(r, page1, ""));
 
         await Assert.ThrowsAsync<HttpRequestException>(() => Fetch(api, "https://mdblist.com/lists/u/l"));
+
+        Assert.Equal(2, api.Requests.Count);
+    }
+
+    // Any other error while reading a later page fails the fetch too, instead of returning the pages
+    // before it as the whole list. Here a null row makes reading the page throw.
+    [Fact]
+    public async Task FetchList_LaterPageThatThrowsWhileRead_Throws()
+    {
+        const string page1 = """{"movies": [{"imdb_id": "tt1"}], "pagination": {"next_cursor": "c2"}}""";
+        var api = StubHttp.Answering(r => ItemsPages(r, page1, """{"movies": [null]}"""));
+
+        await Assert.ThrowsAsync<NullReferenceException>(() => Fetch(api, "https://mdblist.com/lists/u/l"));
 
         Assert.Equal(2, api.Requests.Count);
     }
@@ -468,10 +485,12 @@ public class MdbListProviderTests
         Assert.True(result.IsComplete);
     }
 
-    [Fact]
-    public async Task FetchList_UnreadableJustWatchChart_Throws()
+    [Theory]
+    [InlineData("<html>Bad Gateway</html>")]
+    [InlineData("{}")]   // no results: not a chart
+    public async Task FetchList_UnreadableJustWatchChart_Throws(string body)
     {
-        var api = new StubHttp(new() { ["/justwatch/streaming-charts/show"] = (HttpStatusCode.OK, "<html>Bad Gateway</html>") });
+        var api = new StubHttp(new() { ["/justwatch/streaming-charts/show"] = (HttpStatusCode.OK, body) });
 
         await Assert.ThrowsAsync<HttpRequestException>(() => Fetch(api, "https://mdblist.com/lists/official/shows/justwatch-streaming-charts"));
     }

@@ -55,9 +55,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
         }
 
         /// <summary>
-        /// Fetches the list with the given client ID. A page that fails or cannot be read is thrown, never
-        /// returned as an empty or shortened list: ExternalListService then leaves the smart lists unchanged
-        /// and reports the URL, where a partial or empty result would replace them.
+        /// Fetches the list with the given client ID, under the <see cref="IExternalListProvider.FetchListAsync"/> contract.
         /// </summary>
         internal async Task<ExternalListResult> FetchListAsync(string url, string clientId, int maxItems, CancellationToken cancellationToken)
         {
@@ -103,9 +101,11 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                     }
 
                     var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                    var items = JsonSerializer.Deserialize<TraktListItem[]>(json);
+                    // A null body holds no list: not an empty list or the end of one
+                    var items = JsonSerializer.Deserialize<TraktListItem[]>(json)
+                        ?? throw new JsonException("Trakt returned no list items for " + apiPath);
 
-                    if (items == null || items.Length == 0)
+                    if (items.Length == 0)
                     {
                         break;
                     }

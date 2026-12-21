@@ -94,39 +94,25 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
             CancellationToken cancellationToken)
         {
             int page = 1;
-            int totalFetched = 0;
             int position = 0;
 
             while (true)
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                var requestUrl = $"{ApiBaseUrl}{apiPath}?api_key={Uri.EscapeDataString(tmdbApiKey)}&page={page}";
-                using var response = await httpClient.GetAsync(requestUrl, cancellationToken).ConfigureAwait(false);
-
-                // Also on a later page: the pages already read returned as complete would drop the rest from the smart list
-                if (!response.IsSuccessStatusCode)
-                {
-                    throw new HttpRequestException(
-                        $"TMDB API returned {response.StatusCode} for {apiPath}");
-                }
-
-                var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                var listResponse = JsonSerializer.Deserialize<TmdbListResponse>(json);
-
-                if (listResponse?.Items == null || listResponse.Items.Length == 0)
+                var (listResponse, items) = await GetItemsAsync<TmdbListResponse>(httpClient, apiPath, tmdbApiKey, page, r => r.Items, cancellationToken).ConfigureAwait(false);
+                if (items.Length == 0)
                 {
                     break;
                 }
 
-                foreach (var item in listResponse.Items)
+                foreach (var item in items)
                 {
                     if (item.Id is int id and > 0)
                     {
                         // TryAdd keeps first/lowest position for duplicates
                         var (title, year) = GetTitleAndYear(item);
                         result.AddProviderIds(GetItemKind(item.MediaType, item), null, id, null, position, title, year);
-                        totalFetched++;
                         position++;
                     }
                 }
@@ -145,7 +131,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                 page++;
             }
 
-            result.TotalItems = totalFetched;
+            result.TotalItems = position;
         }
 
         internal static async Task FetchPaginatedAsync(
@@ -158,39 +144,25 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
             ExternalListItemKind fallbackKind,
             CancellationToken cancellationToken)
         {
-            int totalFetched = 0;
             int position = 0;
 
             for (int page = 1; page <= maxPages; page++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                var requestUrl = $"{ApiBaseUrl}{apiPath}?api_key={Uri.EscapeDataString(tmdbApiKey)}&page={page}";
-                using var response = await httpClient.GetAsync(requestUrl, cancellationToken).ConfigureAwait(false);
-
-                // Also on a later page: the pages already read returned as complete would drop the rest from the smart list
-                if (!response.IsSuccessStatusCode)
-                {
-                    throw new HttpRequestException(
-                        $"TMDB API returned {response.StatusCode} for {apiPath}");
-                }
-
-                var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                var pageResponse = JsonSerializer.Deserialize<TmdbPageResponse>(json);
-
-                if (pageResponse?.Results == null || pageResponse.Results.Length == 0)
+                var (pageResponse, items) = await GetItemsAsync<TmdbPageResponse>(httpClient, apiPath, tmdbApiKey, page, r => r.Results, cancellationToken).ConfigureAwait(false);
+                if (items.Length == 0)
                 {
                     break;
                 }
 
-                foreach (var item in pageResponse.Results)
+                foreach (var item in items)
                 {
                     if (item.Id is int id and > 0)
                     {
                         // TryAdd keeps first/lowest position for duplicates
                         var (title, year) = GetTitleAndYear(item);
                         result.AddProviderIds(GetItemKind(item.MediaType, item, fallbackKind), null, id, null, position, title, year);
-                        totalFetched++;
                         position++;
                     }
                 }
@@ -207,7 +179,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                 }
             }
 
-            result.TotalItems = totalFetched;
+            result.TotalItems = position;
         }
 
         internal static async Task FetchCollectionAsync(
@@ -218,26 +190,10 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
             int maxItems,
             CancellationToken cancellationToken)
         {
-            var requestUrl = $"{ApiBaseUrl}{apiPath}?api_key={Uri.EscapeDataString(tmdbApiKey)}";
-            using var response = await httpClient.GetAsync(requestUrl, cancellationToken).ConfigureAwait(false);
-
-            if (!response.IsSuccessStatusCode)
-            {
-                throw new HttpRequestException(
-                    $"TMDB API returned {response.StatusCode} for {apiPath}");
-            }
-
-            var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            var collectionResponse = JsonSerializer.Deserialize<TmdbCollectionResponse>(json);
-
-            if (collectionResponse?.Parts == null || collectionResponse.Parts.Length == 0)
-            {
-                result.TotalItems = 0;
-                return;
-            }
+            var (_, parts) = await GetItemsAsync<TmdbCollectionResponse>(httpClient, apiPath, tmdbApiKey, null, r => r.Parts, cancellationToken).ConfigureAwait(false);
 
             result.TotalItems = 0;
-            foreach (var part in collectionResponse.Parts)
+            foreach (var part in parts)
             {
                 if (part.Id is int _ and > 0)
                 {
@@ -246,7 +202,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
             }
 
             var position = 0;
-            foreach (var item in collectionResponse.Parts)
+            foreach (var item in parts)
             {
                 if (maxItems > 0 && position >= maxItems)
                 {
@@ -260,6 +216,38 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                     position++;
                 }
             }
+        }
+
+        /// <summary>
+        /// Requests one TMDB answer (one page when <paramref name="page"/> is set) and returns it with its item array.
+        /// A failed request or an answer without the array throws, also on a later page.
+        /// </summary>
+        private static async Task<(TResponse Response, TmdbItem[] Items)> GetItemsAsync<TResponse>(
+            HttpClient httpClient,
+            string apiPath,
+            string tmdbApiKey,
+            int? page,
+            Func<TResponse, TmdbItem[]?> getItems,
+            CancellationToken cancellationToken)
+            where TResponse : class
+        {
+            var requestUrl = $"{ApiBaseUrl}{apiPath}?api_key={Uri.EscapeDataString(tmdbApiKey)}" + (page == null ? string.Empty : $"&page={page}");
+            using var response = await httpClient.GetAsync(requestUrl, cancellationToken).ConfigureAwait(false);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new HttpRequestException(
+                    $"TMDB API returned {response.StatusCode} for {apiPath}");
+            }
+
+            var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            var body = JsonSerializer.Deserialize<TResponse>(json);
+            if (body == null || getItems(body) is not { } items)
+            {
+                throw new JsonException($"TMDB returned no items for {apiPath}");
+            }
+
+            return (body, items);
         }
 
         /// <summary>
