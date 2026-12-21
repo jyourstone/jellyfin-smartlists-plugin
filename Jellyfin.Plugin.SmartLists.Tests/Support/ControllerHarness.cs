@@ -119,10 +119,6 @@ public sealed class ControllerHarness : IDisposable
         return user;
     }
 
-    /// <summary>Gives or withholds the user's "Allow this user to manage collections" permission.</summary>
-    public static void SetCanManageCollections(User user, bool allowed)
-        => user.SetPermission(PermissionKind.EnableCollectionManagement, allowed);
-
     /// <summary>
     /// Saves an enabled playlist owned by <paramref name="owner"/> the way the user page creates one: the owner
     /// as <c>UserId</c> and as the only <c>UserPlaylists</c> mapping, without Jellyfin ids.
@@ -189,7 +185,7 @@ public sealed class ControllerHarness : IDisposable
     /// </summary>
     public string FolderSnapshot(string listId)
     {
-        var folder = Path.Combine(DataPath, "smartlists", listId);
+        var folder = FileSystem.GetSmartListFolderPath(listId);
         return Directory.Exists(folder)
             ? string.Join('\n', Directory.GetFiles(folder)
                 .Order(StringComparer.Ordinal)

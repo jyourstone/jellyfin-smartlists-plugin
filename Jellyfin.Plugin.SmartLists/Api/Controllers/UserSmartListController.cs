@@ -1122,6 +1122,13 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                 // per-branch update logic entirely.
                 list.MigrateLegacyFields();
 
+                // The same goes for what only the admin page may decide. Reset here, so every branch
+                // below gets it, the collection-to-playlist conversion included.
+                if (list is SmartPlaylistDto requestedPlaylist)
+                {
+                    requestedPlaylist.AllUsers = false;
+                }
+
                 if (await RefuseUnlessOwnedAsync(id).ConfigureAwait(false) is { } refusal)
                 {
                     return refusal;
@@ -1740,8 +1747,7 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
             playlistDto.JellyfinPlaylistId = null;
             playlistDto.Type = Core.Enums.SmartListType.Playlist;
             
-            // Set up UserPlaylists for current user; the body cannot make it an all-users playlist (as in create and update)
-            playlistDto.AllUsers = false;
+            // Set up UserPlaylists for current user
             playlistDto.UserPlaylists =
             [
                 new SmartPlaylistDto.UserPlaylistMapping

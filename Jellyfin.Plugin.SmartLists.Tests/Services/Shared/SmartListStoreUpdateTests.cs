@@ -3,6 +3,7 @@ using Jellyfin.Plugin.SmartLists.Core.Models;
 using Jellyfin.Plugin.SmartLists.Services.Collections;
 using Jellyfin.Plugin.SmartLists.Services.Playlists;
 using Jellyfin.Plugin.SmartLists.Services.Shared;
+using Jellyfin.Plugin.SmartLists.Tests.Support;
 using Jellyfin.Plugin.SmartLists.Utilities;
 using MediaBrowser.Controller;
 
@@ -21,8 +22,8 @@ public sealed class SmartListStoreUpdateTests : IDisposable
 
     public SmartListStoreUpdateTests()
     {
-        var paths = DispatchProxy.Create<IServerApplicationPaths, DataPathOnly>();
-        ((DataPathOnly)(object)paths).DataPath = _dataPath;
+        var paths = DispatchProxy.Create<IServerApplicationPaths, ControllerHarness.TempDataPath>();
+        ((ControllerHarness.TempDataPath)(object)paths).DataPath = _dataPath;
         _fileSystem = new SmartListFileSystem(paths);
     }
 
@@ -209,16 +210,5 @@ public sealed class SmartListStoreUpdateTests : IDisposable
                 : store.UpdateAsync(id, latest => latest.ItemCount = i))));
 
         Assert.NotNull(await store.GetByIdAsync(id));
-    }
-
-    /// <summary>The real <see cref="SmartListFileSystem"/> reads only DataPath; anything else fails loudly.</summary>
-    public class DataPathOnly : DispatchProxy
-    {
-        public string DataPath { get; set; } = string.Empty;
-
-        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
-            => targetMethod?.Name == "get_DataPath"
-                ? DataPath
-                : throw new NotSupportedException($"IServerApplicationPaths.{targetMethod?.Name} is not stubbed.");
     }
 }

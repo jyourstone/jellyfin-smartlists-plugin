@@ -155,7 +155,7 @@ public sealed class SvgCoverTests : IDisposable
             : ((UserSmartListController)controller).GetImageFile(listId, "Primary");
 
         var file = Assert.IsType<PhysicalFileResult>(result);
-        Assert.Equal(Path.Combine(_h.DataPath, "smartlists", listId, fileName), file.FileName);
+        Assert.Equal(Path.Combine(_h.FileSystem.GetSmartListFolderPath(listId), fileName), file.FileName);
         Assert.Equal(contentType, file.ContentType);
         Assert.Equal(guards, Guards(controller.Response.Headers));
     }
@@ -163,7 +163,7 @@ public sealed class SvgCoverTests : IDisposable
     private async Task<string> ListWithStoredCoverAsync(string fileName)
     {
         var listId = (await _h.SeedPlaylistAsync(_h.AddUser("owner"))).Id!;
-        var folder = Path.Combine(_h.DataPath, "smartlists", listId);
+        var folder = _h.FileSystem.GetSmartListFolderPath(listId);
         Directory.CreateDirectory(folder);
         await File.WriteAllBytesAsync(Path.Combine(folder, fileName), ScriptedSvg);
         Assert.NotNull(await _h.Playlists.UpdateAsync(Guid.Parse(listId), latest => latest.SetCustomImage("Primary", fileName)));
