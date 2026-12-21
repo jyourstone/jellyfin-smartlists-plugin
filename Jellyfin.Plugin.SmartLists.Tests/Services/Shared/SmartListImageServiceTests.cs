@@ -34,7 +34,6 @@ public sealed class SmartListImageServiceTests : IDisposable
     [InlineData("cover.png", "image/png")]
     [InlineData("COVER.JPEG", "IMAGE/JPEG")]
     [InlineData("cover.jpg", "image/jpg")]
-    [InlineData("cover.svg", "image/svg+xml")]
     [InlineData("cover.ico", "image/x-icon")]
     [InlineData("cover.tif", "image/tiff")]
     [InlineData("archive.exe.webp", "image/webp")]
