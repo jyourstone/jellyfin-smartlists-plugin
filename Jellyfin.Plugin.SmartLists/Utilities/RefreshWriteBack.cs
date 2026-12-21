@@ -54,8 +54,47 @@ namespace Jellyfin.Plugin.SmartLists.Utilities
                 return;
             }
 
-            // Which users the list is for belongs to the editor: only users still on the list get an ID.
-            // Both copies come from the store, which folds the legacy single-user fields into UserPlaylists.
+            CopyPlaylistIdsByUser(source, latest);
+        }
+
+        /// <summary>
+        /// For an edit that is about to be saved: takes over what others saved since the edit loaded the list
+        /// and an edit never changes itself. That is always the custom images, which only the image endpoints
+        /// change (whatever the request body said). Unless the edit removed Jellyfin items, it is also the
+        /// statistics and Jellyfin IDs a refresh recorded; an edit that removed items waited for the queue
+        /// and cleared IDs on purpose. The users stay the ones the edit settled on, also for an all-users
+        /// list, where the edit may know a Jellyfin user the last refresh did not.
+        /// </summary>
+        public static void CopyToEdit(SmartPlaylistDto stored, SmartPlaylistDto edited, bool editRemovedJellyfinItems)
+        {
+            ArgumentNullException.ThrowIfNull(stored);
+            ArgumentNullException.ThrowIfNull(edited);
+
+            edited.CustomImages = stored.CustomImages;
+            if (!editRemovedJellyfinItems)
+            {
+                CopyStatistics(stored, edited);
+                CopyPlaylistIdsByUser(stored, edited);
+            }
+        }
+
+        /// <inheritdoc cref="CopyToEdit(SmartPlaylistDto, SmartPlaylistDto, bool)"/>
+        public static void CopyToEdit(SmartCollectionDto stored, SmartCollectionDto edited, bool editRemovedJellyfinItems)
+        {
+            ArgumentNullException.ThrowIfNull(stored);
+            ArgumentNullException.ThrowIfNull(edited);
+
+            edited.CustomImages = stored.CustomImages;
+            if (!editRemovedJellyfinItems)
+            {
+                CopyTo(stored, edited);
+            }
+        }
+
+        // Which users the list is for belongs to the editor: only users still on the list get an ID.
+        // Both copies come from the store, which folds the legacy single-user fields into UserPlaylists.
+        private static void CopyPlaylistIdsByUser(SmartPlaylistDto source, SmartPlaylistDto latest)
+        {
             foreach (var mapping in latest.UserPlaylists ?? [])
             {
                 if (PlaylistUserResolver.FindMapping(source, mapping.UserId) is { } sourceMapping)

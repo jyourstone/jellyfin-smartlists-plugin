@@ -1816,11 +1816,9 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                     playlist.CustomImages = new Dictionary<string, string>(existingPlaylist.CustomImages);
                 }
 
-                // An edit that did not wait for the queue can land just after a refresh of this list finished:
-                // take the statistics and Jellyfin IDs that refresh recorded, not the ones loaded above
-                var updatedPlaylist = deletesJellyfinItems
-                    ? await playlistStore.SaveAsync(playlist)
-                    : await playlistStore.SaveExistingAsync(playlist, stored => RefreshWriteBack.CopyTo(stored, playlist));
+                // Saved against the latest stored copy: an edit that did not wait for the queue can land just
+                // after a refresh of this list finished, and the custom images belong to the image endpoints
+                var updatedPlaylist = await playlistStore.SaveExistingAsync(playlist, stored => RefreshWriteBack.CopyToEdit(stored, playlist, deletesJellyfinItems));
                 if (updatedPlaylist == null)
                 {
                     // Deleted or converted by another request while this edit was being saved
@@ -2094,11 +2092,9 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                     collection.CustomImages = new Dictionary<string, string>(existingCollection.CustomImages);
                 }
 
-                // An edit that did not wait for the queue can land just after a refresh of this list finished:
-                // take the statistics and Jellyfin IDs that refresh recorded, not the ones loaded above
-                var updatedCollection = deletesJellyfinItems
-                    ? await collectionStore.SaveAsync(collection)
-                    : await collectionStore.SaveExistingAsync(collection, stored => RefreshWriteBack.CopyTo(stored, collection));
+                // Saved against the latest stored copy: an edit that did not wait for the queue can land just
+                // after a refresh of this list finished, and the custom images belong to the image endpoints
+                var updatedCollection = await collectionStore.SaveExistingAsync(collection, stored => RefreshWriteBack.CopyToEdit(stored, collection, deletesJellyfinItems));
                 if (updatedCollection == null)
                 {
                     // Deleted or converted by another request while this edit was being saved
@@ -2350,8 +2346,15 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
 
                     try
                     {
-                        // Save the configuration first (before enqueuing)
-                        await playlistStore.SaveAsync(playlist);
+                        // Save the configuration first (before enqueuing). Only the enabled state is this
+                        // request's to change, so it goes onto the latest stored copy.
+                        var enabledPlaylist = await playlistStore.UpdateAsync(guidId, latest => latest.Enabled = true);
+                        if (enabledPlaylist == null)
+                        {
+                            return NotFound("Smart list not found");
+                        }
+
+                        playlist = enabledPlaylist;
 
                         // Update the auto-refresh cache with the enabled playlist
                         AutoRefreshService.Instance?.UpdatePlaylistInCache(playlist);
@@ -2407,8 +2410,14 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
 
                     try
                     {
-                        // Save the configuration first (before enqueuing)
-                        await collectionStore.SaveAsync(collection);
+                        // Save the configuration first (before enqueuing); see the playlist branch above
+                        var enabledCollection = await collectionStore.UpdateAsync(guidId, latest => latest.Enabled = true);
+                        if (enabledCollection == null)
+                        {
+                            return NotFound("Smart list not found");
+                        }
+
+                        collection = enabledCollection;
                         AutoRefreshService.Instance?.UpdateCollectionInCache(collection);
 
                         // Enqueue refresh operation after successful save
@@ -3120,24 +3129,30 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                 await using var stream = file.OpenReadStream();
                 var fileName = await _imageService.SaveImageAsync(normalizedId, imageType, stream, file.FileName);
 
-                // Update the smart list's CustomImages
-                var smartList = (SmartListDto?)playlist ?? collection;
-                smartList!.CustomImages ??= new Dictionary<string, string>();
-                smartList.CustomImages[imageType] = fileName;
-
-                // Save the updated smart list
+                // Record the image on the latest stored copy: writing the file took a moment, and saving the
+                // copy loaded before it would overwrite whatever was saved in the meantime
                 if (playlist != null)
                 {
-                    await playlistStore.SaveAsync(playlist);
-                    AutoRefreshService.Instance?.UpdatePlaylistInCache(playlist);
+                    var savedPlaylist = await playlistStore.UpdateAsync(guidId, latest => latest.SetCustomImage(imageType, fileName));
+                    if (savedPlaylist == null)
+                    {
+                        return NotFound(new { message = "Smart list not found" });
+                    }
+
+                    AutoRefreshService.Instance?.UpdatePlaylistInCache(savedPlaylist);
 
                     // Do NOT queue refresh here - let the UI trigger one manual refresh after all uploads complete
                     // This avoids queueing multiple refreshes when uploading multiple images
                 }
-                else if (collection != null)
+                else
                 {
-                    await collectionStore.SaveAsync(collection);
-                    AutoRefreshService.Instance?.UpdateCollectionInCache(collection);
+                    var savedCollection = await collectionStore.UpdateAsync(guidId, latest => latest.SetCustomImage(imageType, fileName));
+                    if (savedCollection == null)
+                    {
+                        return NotFound(new { message = "Smart list not found" });
+                    }
+
+                    AutoRefreshService.Instance?.UpdateCollectionInCache(savedCollection);
 
                     // Do NOT queue refresh here - let the UI trigger one manual refresh after all uploads complete
                 }
@@ -3261,26 +3276,18 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                     logger.LogDebug("DeleteImage: No Jellyfin items found for smart list {SmartListId}", normalizedId);
                 }
 
-                // Update the smart list's CustomImages
-                if (smartList!.CustomImages != null && smartList.CustomImages.ContainsKey(imageType))
+                // Forget the image on the latest stored copy, whatever the copy loaded above says: an upload
+                // may have recorded it since. A list deleted in the meantime has nothing left to update.
+                if (playlist != null)
                 {
-                    smartList.CustomImages.Remove(imageType);
-                    if (smartList.CustomImages.Count == 0)
+                    if (await playlistStore.UpdateAsync(guidId, latest => latest.RemoveCustomImage(imageType)) is { } savedPlaylist)
                     {
-                        smartList.CustomImages = null;
+                        AutoRefreshService.Instance?.UpdatePlaylistInCache(savedPlaylist);
                     }
-
-                    // Save the updated DTO
-                    if (playlist != null)
-                    {
-                        await playlistStore.SaveAsync(playlist);
-                        AutoRefreshService.Instance?.UpdatePlaylistInCache(playlist);
-                    }
-                    else if (collection != null)
-                    {
-                        await collectionStore.SaveAsync(collection);
-                        AutoRefreshService.Instance?.UpdateCollectionInCache(collection);
-                    }
+                }
+                else if (await collectionStore.UpdateAsync(guidId, latest => latest.RemoveCustomImage(imageType)) is { } savedCollection)
+                {
+                    AutoRefreshService.Instance?.UpdateCollectionInCache(savedCollection);
                 }
 
                 logger.LogInformation("Deleted {ImageType} image for smart list {SmartListId}", imageType, normalizedId);

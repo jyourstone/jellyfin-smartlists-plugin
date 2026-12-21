@@ -81,7 +81,7 @@ public sealed class SmartListStoreUpdateTests : IDisposable
         await store.UpdateAsync(id, latest => RefreshWriteBack.CopyTo(refreshed, latest));
 
         // ...and the edit, which did not wait for the queue, is saved.
-        Assert.NotNull(await store.SaveExistingAsync(edited, stored => RefreshWriteBack.CopyTo(stored, edited)));
+        Assert.NotNull(await store.SaveExistingAsync(edited, stored => RefreshWriteBack.CopyToEdit(stored, edited, editRemovedJellyfinItems: false)));
 
         var result = (await store.GetByIdAsync(id))!;
         Assert.Null(result.RandomGroupSelection);
@@ -120,8 +120,9 @@ public sealed class SmartListStoreUpdateTests : IDisposable
 
         await SmartListFileSystem.WithConfigWriteLockAsync(async () =>
         {
-            delete = Task.Run(() => store.DeleteAsync(id));
-            await Task.Delay(200);
+            // Called directly, so the delete has started by the time it returns: with the lock held it
+            // comes back unfinished, and a delete that did not wait would have removed the list already
+            delete = store.DeleteAsync(id);
 
             Assert.False(delete.IsCompleted);
             Assert.NotNull(await store.GetByIdAsync(id));

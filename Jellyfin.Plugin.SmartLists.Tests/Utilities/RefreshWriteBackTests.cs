@@ -134,6 +134,78 @@ public class RefreshWriteBackTests
     }
 
     [Fact]
+    public void CopyToEdit_AllUsersPlaylist_KeepsTheUsersTheEditSettledOn()
+    {
+        // The edit knows a Jellyfin user (B) who joined after the last refresh; the stored copy does not yet
+        var stored = Playlist((UserA, "a-id"));
+        stored.AllUsers = true;
+        stored.ItemCount = 12;
+        var edited = Playlist((UserA, null), (UserB, null));
+        edited.AllUsers = true;
+
+        RefreshWriteBack.CopyToEdit(stored, edited, editRemovedJellyfinItems: false);
+
+        Assert.Equal([UserA, UserB], edited.UserPlaylists!.Select(m => m.UserId));
+        Assert.Equal("a-id", edited.UserPlaylists![0].JellyfinPlaylistId);
+        Assert.Null(edited.UserPlaylists[1].JellyfinPlaylistId);
+        Assert.Equal(12, edited.ItemCount);
+    }
+
+    [Fact]
+    public void CopyToEdit_TakesTheStoredCustomImages()
+    {
+        // An image was deleted through its own endpoint after the edit loaded the list
+        var storedPlaylist = Playlist((UserA, "a-id"));
+        var editedPlaylist = Playlist((UserA, "a-id"));
+        editedPlaylist.SetCustomImage("Primary", "primary.jpg");
+        var storedCollection = new SmartCollectionDto { Name = "Collection" };
+        storedCollection.SetCustomImage("Backdrop", "backdrop.jpg");
+        var editedCollection = new SmartCollectionDto { Name = "Renamed" };
+
+        RefreshWriteBack.CopyToEdit(storedPlaylist, editedPlaylist, editRemovedJellyfinItems: false);
+        RefreshWriteBack.CopyToEdit(storedCollection, editedCollection, editRemovedJellyfinItems: true);
+
+        Assert.Null(editedPlaylist.CustomImages);
+        Assert.Equal("backdrop.jpg", editedCollection.CustomImages!["Backdrop"]);
+        Assert.Equal("Renamed", editedCollection.Name);
+    }
+
+    [Fact]
+    public void CopyToEdit_EditThatRemovedJellyfinItems_KeepsItsClearedIds()
+    {
+        // The edit turned the list off and removed its playlists; the stored copy still has the old IDs
+        var stored = Playlist((UserA, "a-id"));
+        stored.ItemCount = 12;
+        stored.SetCustomImage("Primary", "primary.jpg");
+        var edited = Playlist((UserA, null));
+        edited.Enabled = false;
+        edited.ItemCount = 3;
+
+        RefreshWriteBack.CopyToEdit(stored, edited, editRemovedJellyfinItems: true);
+
+        Assert.Null(edited.UserPlaylists![0].JellyfinPlaylistId);
+        Assert.Equal(3, edited.ItemCount);
+        Assert.Equal("primary.jpg", edited.CustomImages!["Primary"]);
+    }
+
+    [Fact]
+    public void CustomImages_SetAndRemove_KeepNoEmptyMap()
+    {
+        var list = new SmartCollectionDto { Name = "Collection" };
+
+        list.RemoveCustomImage("Primary");
+        Assert.Null(list.CustomImages);
+
+        list.SetCustomImage("Primary", "primary.jpg");
+        list.SetCustomImage("Backdrop", "backdrop.jpg");
+        list.RemoveCustomImage("Primary");
+        Assert.Equal(new Dictionary<string, string> { ["Backdrop"] = "backdrop.jpg" }, list.CustomImages);
+
+        list.RemoveCustomImage("Backdrop");
+        Assert.Null(list.CustomImages);
+    }
+
+    [Fact]
     public void Collection_EditSurvives_AndRefreshStateIsCopied()
     {
         var refreshed = new SmartCollectionDto
