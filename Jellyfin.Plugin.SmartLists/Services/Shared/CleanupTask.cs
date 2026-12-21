@@ -344,7 +344,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
         /// configured for that playlist (from <see cref="SmartPlaylistDto.UserPlaylists"/> plus
         /// the legacy single-user field).
         /// </summary>
-        private static (HashSet<string> EnabledCollectionIds, Dictionary<string, HashSet<Guid>> EnabledPlaylistUsers) BuildTetherExemptions(
+        internal static (HashSet<string> EnabledCollectionIds, Dictionary<string, HashSet<Guid>> EnabledPlaylistUsers) BuildTetherExemptions(
             SmartPlaylistDto[] playlists, SmartCollectionDto[] collections)
         {
             var enabledCollectionIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -394,7 +394,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
         /// owner is still in that playlist's user set; a BoxSet is exempt if its tether matches
         /// an enabled collection; anything else is treated as not orphaned (defensive).
         /// </summary>
-        private static bool IsOrphanedTetheredItem(BaseItem item, HashSet<string> enabledCollectionIds, Dictionary<string, HashSet<Guid>> enabledPlaylistUsers)
+        internal static bool IsOrphanedTetheredItem(BaseItem item, HashSet<string> enabledCollectionIds, Dictionary<string, HashSet<Guid>> enabledPlaylistUsers)
         {
             var tether = item.GetProviderId(ProviderKeys.SmartLists);
             if (string.IsNullOrEmpty(tether))
