@@ -162,7 +162,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
         /// Trakt uses 403 for a rejected client ID and 426 for VIP-only endpoints, so a bare status
         /// name leaves the user guessing (and wrongly suspecting their list is private).
         /// </summary>
-        private static string DescribeFailure(HttpStatusCode statusCode, string apiPath)
+        internal static string DescribeFailure(HttpStatusCode statusCode, string apiPath)
         {
             return statusCode switch
             {
@@ -212,7 +212,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
         /// <summary>
         /// Resolves a trakt.tv URL to the corresponding API path.
         /// </summary>
-        private static string? ResolveApiPath(string url)
+        internal static string? ResolveApiPath(string url)
         {
             // User list: https://trakt.tv/users/{user}/lists/{list}
             var userListMatch = UserListPattern().Match(url);

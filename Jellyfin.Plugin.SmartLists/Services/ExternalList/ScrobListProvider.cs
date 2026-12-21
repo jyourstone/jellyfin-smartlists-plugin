@@ -207,7 +207,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
         /// <summary>
         /// Turns a Scrob error status into a message that says what the user actually needs to fix.
         /// </summary>
-        private static string DescribeFailure(HttpStatusCode statusCode, int listId)
+        internal static string DescribeFailure(HttpStatusCode statusCode, int listId)
         {
             return statusCode switch
             {
@@ -232,7 +232,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
             };
         }
 
-        private static ExternalListItemKind GetItemKind(string? mediaType)
+        internal static ExternalListItemKind GetItemKind(string? mediaType)
         {
             return mediaType?.Trim().ToLowerInvariant() switch
             {

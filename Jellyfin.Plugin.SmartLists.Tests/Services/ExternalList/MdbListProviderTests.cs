@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using Jellyfin.Plugin.SmartLists.Services.ExternalList;
+using Jellyfin.Plugin.SmartLists.Tests.Support;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Jellyfin.Plugin.SmartLists.Tests.Services.ExternalList;
@@ -48,25 +49,9 @@ public class MdbListProviderTests
         Assert.Equal(expected, MdbListProvider.ParseListId(json));
     }
 
-    /// <summary>Answers each request from a path-to-response table and records the paths asked for.</summary>
-    private sealed class StubApi(Dictionary<string, (HttpStatusCode Status, string Body)> responses) : HttpMessageHandler, IHttpClientFactory
-    {
-        public List<string> Requests { get; } = [];
-
-        public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
-
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            var path = request.RequestUri!.AbsolutePath;
-            Requests.Add(path);
-            var (status, body) = responses.TryGetValue(path, out var known) ? known : (HttpStatusCode.NotFound, """{"error": "not found"}""");
-            return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body) });
-        }
-    }
-
     private const string TwoMovies = """{"movies": [{"id": 1, "imdb_id": "tt0770828", "title": "Man of Steel"}, {"id": 2, "imdb_id": "tt2975590", "title": "Batman v Superman"}], "shows": []}""";
 
-    private static Task<ExternalListResult> Fetch(StubApi api, string url)
+    private static Task<ExternalListResult> Fetch(StubHttp api, string url)
         => new MdbListProvider(api, NullLogger<MdbListProvider>.Instance).FetchListAsync(url, "key", 0, CancellationToken.None);
 
     // Discussion #590: the by-name items request of a "system" list comes back empty, so the list is
@@ -76,7 +61,7 @@ public class MdbListProviderTests
     [InlineData("https://mdblist.com/lists/system/dc-extended-universe")]
     public async Task FetchList_Franchise_LooksUpTheListIdAndFetchesItsItemsById(string url)
     {
-        var api = new StubApi(new()
+        var api = new StubHttp(new()
         {
             ["/lists/system/dc-extended-universe"] = (HttpStatusCode.OK, """[{"id": 237107, "user_name": "system"}]"""),
             ["/lists/system/dc-extended-universe/items"] = (HttpStatusCode.OK, """{"movies": [], "shows": []}"""),
@@ -85,7 +70,7 @@ public class MdbListProviderTests
 
         var result = await Fetch(api, url);
 
-        Assert.Equal(["/lists/system/dc-extended-universe", "/lists/237107/items"], api.Requests);
+        Assert.Equal(["/lists/system/dc-extended-universe", "/lists/237107/items"], api.Paths);
         Assert.Equal(2, result.TotalItems);
         Assert.Equal(["tt0770828", "tt2975590"], result.Entries.Select(e => e.ImdbId));
     }
@@ -98,11 +83,11 @@ public class MdbListProviderTests
     [InlineData(HttpStatusCode.OK, "[]")]
     public async Task FetchList_FranchiseLookupWithoutAList_ThrowsAndAsksForNoItems(HttpStatusCode status, string body)
     {
-        var api = new StubApi(new() { ["/lists/system/no-such-franchise"] = (status, body) });
+        var api = new StubHttp(new() { ["/lists/system/no-such-franchise"] = (status, body) });
 
         await Assert.ThrowsAsync<HttpRequestException>(() => Fetch(api, "https://mdblist.com/franchises/no-such-franchise"));
 
-        Assert.Equal(["/lists/system/no-such-franchise"], api.Requests);
+        Assert.Equal(["/lists/system/no-such-franchise"], api.Paths);
     }
 
     // The same goes for every other MDBList list: a failed or unreadable items response used to come
@@ -114,7 +99,7 @@ public class MdbListProviderTests
     [InlineData(HttpStatusCode.OK, "<html>Bad Gateway</html>")]
     public async Task FetchList_FailedItemsRequest_Throws(HttpStatusCode status, string body)
     {
-        var api = new StubApi(new() { ["/lists/jxduffy/star-wars/items"] = (status, body) });
+        var api = new StubHttp(new() { ["/lists/jxduffy/star-wars/items"] = (status, body) });
 
         await Assert.ThrowsAsync<HttpRequestException>(() => Fetch(api, "https://mdblist.com/lists/jxduffy/star-wars"));
     }
@@ -125,11 +110,11 @@ public class MdbListProviderTests
     [InlineData("""{"movies": [], "shows": []}""", 0)]
     public async Task FetchList_UserList_FetchesByNameAndAcceptsAnEmptyList(string body, int expected)
     {
-        var api = new StubApi(new() { ["/lists/jxduffy/star-wars/items"] = (HttpStatusCode.OK, body) });
+        var api = new StubHttp(new() { ["/lists/jxduffy/star-wars/items"] = (HttpStatusCode.OK, body) });
 
         var result = await Fetch(api, "https://mdblist.com/lists/jxduffy/star-wars");
 
-        Assert.Equal(["/lists/jxduffy/star-wars/items"], api.Requests);
+        Assert.Equal(["/lists/jxduffy/star-wars/items"], api.Paths);
         Assert.Equal(expected, result.TotalItems);
     }
 
@@ -137,7 +122,7 @@ public class MdbListProviderTests
     [Fact]
     public async Task FetchList_FailedJustWatchChartRequest_Throws()
     {
-        var api = new StubApi(new() { ["/justwatch/streaming-charts/movie"] = (HttpStatusCode.ServiceUnavailable, "") });
+        var api = new StubHttp(new() { ["/justwatch/streaming-charts/movie"] = (HttpStatusCode.ServiceUnavailable, "") });
 
         await Assert.ThrowsAsync<HttpRequestException>(() => Fetch(api, "https://mdblist.com/lists/official/movies/justwatch-streaming-charts"));
     }
@@ -284,5 +269,182 @@ public class MdbListProviderTests
 
         Assert.Null(result.Entries[0].TmdbId);
         Assert.Equal("1", result.Entries[1].TmdbId);
+    }
+
+    // ---------------------------------------------------------------------------------
+    // Fetching through StubHttp. Response bodies follow MdbListResponse / MdbListItem /
+    // MdbListJustWatchChartResponse; none is a captured live response.
+    // ---------------------------------------------------------------------------------
+
+    [Theory]
+    [InlineData("https://mdblist.com/lists/a/b", true)]
+    [InlineData("http://www.mdblist.com/lists/a/b", true)]
+    [InlineData("https://MDBLIST.COM/lists/a/b", true)]
+    [InlineData("https://api.mdblist.com/lists/a/b/items", true)]
+    [InlineData("https://mdblist.com.evil.test/lists/a/b", false)]  // suffix attack
+    [InlineData("https://notmdblist.com/lists/a/b", false)]          // not a subdomain
+    [InlineData("https://evil.test/mdblist.com/lists/a/b", false)]   // host is evil.test
+    [InlineData("ftp://mdblist.com/lists/a/b", false)]
+    [InlineData("mdblist.com/lists/a/b", false)]                     // no scheme
+    [InlineData("   ", false)]
+    public void CanHandle_AcceptsOnlyMdbListHosts(string url, bool expected)
+    {
+        Assert.Equal(expected, new MdbListProvider(null!, NullLogger<MdbListProvider>.Instance).CanHandle(url));
+    }
+
+    // With no API key configured (Plugin.Instance is null in tests) the fetch fails before any request,
+    // instead of asking MDBList anonymously and reading its refusal as an empty list.
+    [Fact]
+    public async Task FetchList_WithoutConfiguredApiKey_ThrowsBeforeAnyRequest()
+    {
+        var api = new StubHttp(new());
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => new MdbListProvider(api, NullLogger<MdbListProvider>.Instance).FetchListAsync("https://mdblist.com/lists/a/b", CancellationToken.None));
+
+        Assert.Contains("API key", ex.Message, StringComparison.Ordinal);
+        Assert.Empty(api.Requests);
+    }
+
+    // The key travels only as the escaped apikey query parameter. An official list's media segment
+    // becomes the mediatype filter, and is not part of the list path.
+    [Fact]
+    public async Task FetchList_OfficialList_SendsEscapedKeyAndMediaTypeFilterOnly()
+    {
+        const string key = "k&y z/1";
+        var api = new StubHttp(new()
+        {
+            ["/lists/official/popular/items"] = (HttpStatusCode.OK, """{"movies": [], "shows": [{"title": "Lost", "release_year": 2004, "ids": {"imdb": "tt0411008", "tvdb": 73739}}]}"""),
+        });
+
+        var result = await new MdbListProvider(api, NullLogger<MdbListProvider>.Instance)
+            .FetchListAsync("https://mdblist.com/lists/official/shows/popular", key, 0, CancellationToken.None);
+
+        var request = Assert.Single(api.Requests);
+        Assert.Equal(HttpMethod.Get, request.Method);
+        Assert.Equal("api.mdblist.com", request.Uri.Host);
+        Assert.Equal(["apikey", "limit", "mediatype"], request.QueryNames);
+        Assert.Equal(key, request.Query("apikey"));
+        Assert.Equal("show", request.Query("mediatype"));
+        Assert.DoesNotContain(request.Headers, h => h.Key == "Authorization" || h.Value.Contains("k&y", StringComparison.Ordinal));
+        Assert.Equal(
+            new ExternalListEntry(0, ExternalListItemKind.Show, "tt0411008", null, "73739", "Lost", 2004),
+            Assert.Single(result.Entries));
+    }
+
+    private static StubResponse? ItemsPages(StubRequest request, string firstPage, string secondPage)
+        => request.Path != "/lists/u/l/items" ? null : request.Query("cursor") switch
+        {
+            null => (HttpStatusCode.OK, firstPage),
+            "c2" => (HttpStatusCode.OK, secondPage),
+            _ => null,
+        };
+
+    // Paging follows next_cursor and keeps counting positions across pages. A repeated id keeps its
+    // first position for matching, while Entries keeps both rows.
+    [Fact]
+    public async Task FetchList_FollowsNextCursorAcrossPagesInOrder()
+    {
+        const string page1 = """{"movies": [{"imdb_id": "tt0770828", "title": "Man of Steel"}, {"ids": {"tmdb": 209112}, "title": "Batman v Superman"}], "shows": [], "pagination": {"has_more": true, "next_cursor": "c2"}}""";
+        const string page2 = """{"movies": [{"imdb_id": "tt0770828", "title": "Man of Steel again"}], "shows": [{"ids": {"tvdb": 73739}, "title": "Lost"}], "pagination": {"has_more": false}}""";
+        var api = StubHttp.Answering(r => ItemsPages(r, page1, page2));
+
+        var result = await Fetch(api, "https://mdblist.com/lists/u/l");
+
+        Assert.Equal([null, "c2"], api.Requests.Select(r => r.Query("cursor")));
+        Assert.All(api.Requests, r => Assert.Equal("key", r.Query("apikey")));
+        Assert.Equal(
+            [(0, ExternalListItemKind.Movie), (1, ExternalListItemKind.Movie), (2, ExternalListItemKind.Movie), (3, ExternalListItemKind.Show)],
+            result.Entries.Select(e => (e.Position, e.Kind)));
+        Assert.Equal(0, result.ImdbIds["tt0770828"]);
+        Assert.Equal(4, result.TotalItems);
+        Assert.True(result.IsComplete);
+    }
+
+    // The older flat-array format carries the cursor in the X-Next-Cursor header and a mediatype per row.
+    [Fact]
+    public async Task FetchList_FlatArrayPages_FollowHeaderCursorAndReadEachRowsMediaType()
+    {
+        const string page1 = """[{"imdb_id": "tt1", "mediatype": "movie"}, {"imdb_id": "tt2", "mediatype": " SHOWS "}, {"imdb_id": "tt3", "mediatype": "series"}, {"imdb_id": "tt4", "mediatype": "tv"}]""";
+        const string page2 = """[{"id": 62247, "mediatype": "Episode"}, {"imdb_id": "tt6", "mediatype": "season"}, {"imdb_id": "tt7"}, {"title": "no ids at all", "mediatype": "movie"}, {"imdb_id": "tt9", "mediatype": "movie"}]""";
+        var api = StubHttp.Answering(r => r.Path != "/lists/u/l/items" ? null : r.Query("cursor") switch
+        {
+            null => new StubResponse(HttpStatusCode.OK, page1, new Dictionary<string, string> { ["X-Next-Cursor"] = "c2" }),
+            "c2" => new StubResponse(HttpStatusCode.OK, page2),
+            _ => null,
+        });
+
+        var result = await Fetch(api, "https://mdblist.com/lists/u/l");
+
+        Assert.Equal(2, api.Requests.Count);
+        Assert.Equal(
+            [ExternalListItemKind.Movie, ExternalListItemKind.Show, ExternalListItemKind.Show, ExternalListItemKind.Show,
+             ExternalListItemKind.Episode, ExternalListItemKind.Unknown, ExternalListItemKind.Unknown, ExternalListItemKind.Movie],
+            result.Entries.Select(e => e.Kind));
+
+        // The row without any id adds no entry but still takes its position
+        Assert.Equal([0, 1, 2, 3, 4, 5, 6, 8], result.Entries.Select(e => e.Position));
+        Assert.Equal("62247", result.Entries[4].TmdbId);
+        Assert.Equal(9, result.TotalItems);
+    }
+
+    // maxItems stops paging once enough rows are in, and the result says it is partial.
+    [Theory]
+    [InlineData(2, 1, false)]
+    [InlineData(4, 2, true)]   // the list ran out first
+    public async Task FetchList_MaxItems_StopsPagingOnceReached(int maxItems, int expectedRequests, bool expectedComplete)
+    {
+        const string page1 = """{"movies": [{"imdb_id": "tt1"}, {"imdb_id": "tt2"}], "pagination": {"next_cursor": "c2"}}""";
+        const string page2 = """{"movies": [{"imdb_id": "tt3"}]}""";
+        var api = StubHttp.Answering(r => ItemsPages(r, page1, page2));
+
+        var result = await new MdbListProvider(api, NullLogger<MdbListProvider>.Instance)
+            .FetchListAsync("https://mdblist.com/lists/u/l", "key", maxItems, CancellationToken.None);
+
+        Assert.Equal(expectedRequests, api.Requests.Count);
+        Assert.Equal(expectedComplete, result.IsComplete);
+    }
+
+    // A later page that fails or cannot be read fails the whole fetch: half a list returned as complete
+    // would drop the rest of the items from the smart list.
+    [Theory]
+    [InlineData(HttpStatusCode.BadGateway, "")]
+    [InlineData(HttpStatusCode.OK, "<html>Bad Gateway</html>")]
+    public async Task FetchList_FailedLaterPage_Throws(HttpStatusCode status, string body)
+    {
+        const string page1 = """{"movies": [{"imdb_id": "tt1"}], "pagination": {"next_cursor": "c2"}}""";
+        var api = StubHttp.Answering(r => r.Query("cursor") == "c2" ? new StubResponse(status, body) : ItemsPages(r, page1, ""));
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => Fetch(api, "https://mdblist.com/lists/u/l"));
+
+        Assert.Equal(2, api.Requests.Count);
+    }
+
+    // The JustWatch chart: a row without its own mediatype takes the chart's, a row with one keeps it.
+    [Fact]
+    public async Task FetchList_JustWatchChart_ReadsResultsWithTheChartMediaTypeAsFallback()
+    {
+        const string chart = """{"results": [{"title": "Dune", "release_year": 2021, "imdb_id": "tt1160419", "ids": {"tmdb": 438631}}, {"title": "Severance", "mediatype": "show", "ids": {"tvdb": 371980}}]}""";
+        var api = new StubHttp(new() { ["/justwatch/streaming-charts/movie"] = (HttpStatusCode.OK, chart) });
+
+        var result = await Fetch(api, "https://mdblist.com/lists/official/movies/justwatch-streaming-charts?locale=de_DE&genre=");
+
+        var request = Assert.Single(api.Requests);
+        Assert.Equal(["apikey", "locale"], request.QueryNames);
+        Assert.Equal("de_DE", request.Query("locale"));
+        Assert.Equal(
+            [new ExternalListEntry(0, ExternalListItemKind.Movie, "tt1160419", "438631", null, "Dune", 2021),
+             new ExternalListEntry(1, ExternalListItemKind.Show, null, null, "371980", "Severance", null)],
+            result.Entries);
+        Assert.Equal(2, result.TotalItems);
+        Assert.True(result.IsComplete);
+    }
+
+    [Fact]
+    public async Task FetchList_UnreadableJustWatchChart_Throws()
+    {
+        var api = new StubHttp(new() { ["/justwatch/streaming-charts/show"] = (HttpStatusCode.OK, "<html>Bad Gateway</html>") });
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => Fetch(api, "https://mdblist.com/lists/official/shows/justwatch-streaming-charts"));
     }
 }
