@@ -8,6 +8,7 @@ using Jellyfin.Plugin.SmartLists.Api.Controllers;
 using Jellyfin.Plugin.SmartLists.Core.Constants;
 using Jellyfin.Plugin.SmartLists.Core.Models;
 using Jellyfin.Plugin.SmartLists.Services.Collections;
+using Jellyfin.Plugin.SmartLists.Services.ExternalList;
 using Jellyfin.Plugin.SmartLists.Services.Playlists;
 using Jellyfin.Plugin.SmartLists.Services.Shared;
 using MediaBrowser.Controller;
@@ -220,6 +221,31 @@ public sealed class ControllerHarness : IDisposable
                 PlaylistService,
                 CollectionService,
                 Images),
+            caller);
+
+    /// <summary>
+    /// The admin API controller, called as <paramref name="caller"/>. It builds its own stores and services over
+    /// the same temp folder and managers. Manual refresh and the backup files service are <see cref="Unstubbed"/>,
+    /// and the external list service has no providers: the endpoints under test do not reach them.
+    /// </summary>
+    public SmartListController AdminController(User caller)
+        => WithCaller(
+            new SmartListController(
+                NullLogger<SmartListController>.Instance,
+                NullLoggerFactory.Instance,
+                Paths,
+                UserManager,
+                LibraryManager,
+                PlaylistManager,
+                CollectionManager,
+                UserDataManager,
+                ProviderManager,
+                Unstubbed.Create<IManualRefreshService>(),
+                RefreshStatus,
+                Queue,
+                Images,
+                Unstubbed.Create<IBackupService>(),
+                new ExternalListService([], NullLogger<ExternalListService>.Instance)),
             caller);
 
     /// <summary>Signs <paramref name="caller"/> in on the controller, with the claim Jellyfin's auth handler sets.</summary>

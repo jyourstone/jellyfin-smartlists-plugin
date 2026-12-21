@@ -22,6 +22,7 @@ itself (`v10.10.10.0-rc3`), which is the scheme used before the number moved int
 - "Refresh all" on the user page also queued disabled lists. It now skips them.
 - The media type filter on Manage Lists was missing Album (Music), Collection and Playlist, so lists of those types could not be filtered for.
 - A rule on Actor Roles showed as "ActorRoles" on list cards. It now reads "People (Actor Roles)".
+- SVG files are no longer accepted as cover images, since an SVG can carry a script that runs when its image link is opened. Covers already stored as SVG still display.
 
 
 ## v12.4.0.3-rc
