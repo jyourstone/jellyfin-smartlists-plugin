@@ -790,14 +790,16 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                 var collectionTask = collectionStore.GetAllAsync();
                 await Task.WhenAll(playlistTask, collectionTask).ConfigureAwait(false);
                 
+                // Only what RefreshSmartList would accept: enabled lists, and collections only with the permission
                 var allPlaylists = await playlistTask;
                 var playlists = allPlaylists
-                    .Where(p => IsUserInPlaylist(p, normalizedUserId))
+                    .Where(p => p.Enabled && IsUserInPlaylist(p, normalizedUserId))
                     .ToList();
                 
+                var canManageCollections = CanUserManageCollections();
                 var allCollections = await collectionTask;
                 var collections = allCollections
-                    .Where(c => c.UserId != null && Guid.TryParse(c.UserId, out var cUserId) && cUserId == userId)
+                    .Where(c => canManageCollections && c.Enabled && c.UserId != null && Guid.TryParse(c.UserId, out var cUserId) && cUserId == userId)
                     .ToList();
                 
                 var totalLists = playlists.Count + collections.Count;
@@ -1738,7 +1740,8 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
             playlistDto.JellyfinPlaylistId = null;
             playlistDto.Type = Core.Enums.SmartListType.Playlist;
             
-            // Set up UserPlaylists for current user
+            // Set up UserPlaylists for current user; the body cannot make it an all-users playlist (as in create and update)
+            playlistDto.AllUsers = false;
             playlistDto.UserPlaylists =
             [
                 new SmartPlaylistDto.UserPlaylistMapping
@@ -1922,6 +1925,15 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                     {
                         return Forbid();
                     }
+
+                    // Enforce collection management permission
+                    if (!CanUserManageCollections())
+                    {
+                        return StatusCode(StatusCodes.Status403Forbidden, new
+                        {
+                            message = "You do not have permission to manage collections. Contact your administrator to grant the 'Allow this user to manage collections' permission."
+                        });
+                    }
                 }
 
                 // Validate the image
@@ -2039,6 +2051,15 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                     if (collection.UserId == null || !Guid.TryParse(collection.UserId, out var cUserId) || cUserId != userId)
                     {
                         return Forbid();
+                    }
+
+                    // Enforce collection management permission
+                    if (!CanUserManageCollections())
+                    {
+                        return StatusCode(StatusCodes.Status403Forbidden, new
+                        {
+                            message = "You do not have permission to manage collections. Contact your administrator to grant the 'Allow this user to manage collections' permission."
+                        });
                     }
                 }
 
