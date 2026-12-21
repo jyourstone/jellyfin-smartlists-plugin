@@ -74,17 +74,18 @@ namespace Jellyfin.Plugin.SmartLists.Services.Collections
         public Task<SmartCollectionDto> SaveAsync(SmartCollectionDto smartCollection)
             => SmartListFileSystem.WithConfigWriteLockAsync(() => SaveCoreAsync(smartCollection));
 
-        public Task<SmartCollectionDto> SaveAsync(SmartCollectionDto smartCollection, Action<SmartCollectionDto> reconcileWithStored)
-            => SmartListFileSystem.WithConfigWriteLockAsync(async () =>
+        public Task<SmartCollectionDto?> SaveExistingAsync(SmartCollectionDto smartCollection, Action<SmartCollectionDto> reconcileWithStored)
+            => SmartListFileSystem.WithConfigWriteLockAsync<SmartCollectionDto?>(async () =>
             {
                 ArgumentNullException.ThrowIfNull(smartCollection);
                 ArgumentNullException.ThrowIfNull(reconcileWithStored);
 
-                if (Guid.TryParse(smartCollection.Id, out var id) && await GetByIdAsync(id).ConfigureAwait(false) is { } stored)
+                if (!Guid.TryParse(smartCollection.Id, out var id) || await GetByIdAsync(id).ConfigureAwait(false) is not { } stored)
                 {
-                    reconcileWithStored(stored);
+                    return null;
                 }
 
+                reconcileWithStored(stored);
                 return await SaveCoreAsync(smartCollection).ConfigureAwait(false);
             });
 

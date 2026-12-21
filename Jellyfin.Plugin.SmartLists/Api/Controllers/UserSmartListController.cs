@@ -1053,6 +1053,14 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                         return Forbid();
                     }
 
+                    // Whether to wait for the queue was decided on an earlier read of the list. If another
+                    // request changed it since, so that this edit now deletes Jellyfin items, it must not run
+                    // without the lock.
+                    if (processingLock == null && Services.Shared.RefreshQueueService.EditDeletesJellyfinItems(existingPlaylist, list, canChangeUsers: false, userManager: null))
+                    {
+                        return Conflict(new { message = "The list was changed by another request while this edit was being saved. Reload it and try again." });
+                    }
+
                     // Handle type conversion: playlist → collection
                     if (list.Type == Core.Enums.SmartListType.Collection)
                     {
@@ -1118,9 +1126,10 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                     {
                         await playlistStore.SaveAsync(playlistDto);
                     }
-                    else
+                    else if (await playlistStore.SaveExistingAsync(playlistDto, stored => RefreshWriteBack.CopyTo(stored, playlistDto)) == null)
                     {
-                        await playlistStore.SaveAsync(playlistDto, stored => RefreshWriteBack.CopyTo(stored, playlistDto));
+                        // Deleted or converted by another request while this edit was being saved
+                        return NotFound(new { message = "Smart playlist not found" });
                     }
                     
                     // Update cache
@@ -1155,6 +1164,12 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                     if (existingCollection.UserId == null || !Guid.TryParse(existingCollection.UserId, out var cUserId) || cUserId != userId)
                     {
                         return Forbid();
+                    }
+
+                    // See the playlist branch: the list changed since the decision not to wait for the queue
+                    if (processingLock == null && Services.Shared.RefreshQueueService.EditDeletesJellyfinItems(existingCollection, list, canChangeUsers: false, userManager: null))
+                    {
+                        return Conflict(new { message = "The list was changed by another request while this edit was being saved. Reload it and try again." });
                     }
 
                     // Enforce collection management permission (for both updating and converting)
@@ -1243,9 +1258,10 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                     {
                         await collectionStore.SaveAsync(collectionDto);
                     }
-                    else
+                    else if (await collectionStore.SaveExistingAsync(collectionDto, stored => RefreshWriteBack.CopyTo(stored, collectionDto)) == null)
                     {
-                        await collectionStore.SaveAsync(collectionDto, stored => RefreshWriteBack.CopyTo(stored, collectionDto));
+                        // Deleted or converted by another request while this edit was being saved
+                        return NotFound(new { message = "Smart collection not found" });
                     }
                     
                     // Update cache

@@ -1204,6 +1204,17 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                     // Handle type conversion: playlist → collection
                     if (list.Type == Core.Enums.SmartListType.Collection)
                     {
+                        if (processingLock == null)
+                        {
+                            // The list changed type after the decision not to wait for the queue
+                            return Conflict(new ProblemDetails
+                            {
+                                Title = "List changed",
+                                Detail = "The list was changed by another request while this edit was being saved. Reload it and try again.",
+                                Status = StatusCodes.Status409Conflict
+                            });
+                        }
+
                         logger.LogInformation("Converting playlist '{Name}' to collection", existingPlaylist.Name);
                         
                         // Convert to collection DTO and create as new collection
@@ -1387,6 +1398,17 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                     // Handle type conversion: collection → playlist
                     if (list.Type == Core.Enums.SmartListType.Playlist)
                     {
+                        if (processingLock == null)
+                        {
+                            // The list changed type after the decision not to wait for the queue
+                            return Conflict(new ProblemDetails
+                            {
+                                Title = "List changed",
+                                Detail = "The list was changed by another request while this edit was being saved. Reload it and try again.",
+                                Status = StatusCodes.Status409Conflict
+                            });
+                        }
+
                         logger.LogInformation("Converting collection '{Name}' to playlist", existingCollection.Name);
                         
                         // Convert to playlist DTO and create as new playlist
@@ -1515,6 +1537,19 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                 if (existingPlaylist == null)
                 {
                     return NotFound("Smart playlist not found");
+                }
+
+                // Whether to wait for the queue was decided on an earlier read of the list. If another request
+                // changed it since, so that this edit now deletes Jellyfin items, it must not run without the lock.
+                var deletesJellyfinItems = RefreshQueueService.EditDeletesJellyfinItems(existingPlaylist, playlist, canChangeUsers: true, _userManager);
+                if (deletesJellyfinItems && !waitedForQueue)
+                {
+                    return Conflict(new ProblemDetails
+                    {
+                        Title = "List changed",
+                        Detail = "The list was changed by another request while this edit was being saved. Reload it and try again.",
+                        Status = StatusCodes.Status409Conflict
+                    });
                 }
 
                 // Validate regex patterns before saving
@@ -1783,9 +1818,14 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
 
                 // An edit that did not wait for the queue can land just after a refresh of this list finished:
                 // take the statistics and Jellyfin IDs that refresh recorded, not the ones loaded above
-                var updatedPlaylist = waitedForQueue
+                var updatedPlaylist = deletesJellyfinItems
                     ? await playlistStore.SaveAsync(playlist)
-                    : await playlistStore.SaveAsync(playlist, stored => RefreshWriteBack.CopyTo(stored, playlist));
+                    : await playlistStore.SaveExistingAsync(playlist, stored => RefreshWriteBack.CopyTo(stored, playlist));
+                if (updatedPlaylist == null)
+                {
+                    // Deleted or converted by another request while this edit was being saved
+                    return NotFound("Smart playlist not found");
+                }
 
                 // Update the auto-refresh cache with the updated playlist
                 AutoRefreshService.Instance?.UpdatePlaylistInCache(updatedPlaylist);
@@ -1859,6 +1899,19 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                 if (existingCollection == null)
                 {
                     return NotFound("Smart collection not found");
+                }
+
+                // Whether to wait for the queue was decided on an earlier read of the list. If another request
+                // changed it since, so that this edit now deletes Jellyfin items, it must not run without the lock.
+                var deletesJellyfinItems = RefreshQueueService.EditDeletesJellyfinItems(existingCollection, collection, canChangeUsers: true, _userManager);
+                if (deletesJellyfinItems && !waitedForQueue)
+                {
+                    return Conflict(new ProblemDetails
+                    {
+                        Title = "List changed",
+                        Detail = "The list was changed by another request while this edit was being saved. Reload it and try again.",
+                        Status = StatusCodes.Status409Conflict
+                    });
                 }
 
                 // Resolve owner. Unlike create, an update must PRESERVE the existing owner when the
@@ -2043,9 +2096,14 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
 
                 // An edit that did not wait for the queue can land just after a refresh of this list finished:
                 // take the statistics and Jellyfin IDs that refresh recorded, not the ones loaded above
-                var updatedCollection = waitedForQueue
+                var updatedCollection = deletesJellyfinItems
                     ? await collectionStore.SaveAsync(collection)
-                    : await collectionStore.SaveAsync(collection, stored => RefreshWriteBack.CopyTo(stored, collection));
+                    : await collectionStore.SaveExistingAsync(collection, stored => RefreshWriteBack.CopyTo(stored, collection));
+                if (updatedCollection == null)
+                {
+                    // Deleted or converted by another request while this edit was being saved
+                    return NotFound("Smart collection not found");
+                }
 
                 // Update the auto-refresh cache with the updated collection
                 AutoRefreshService.Instance?.UpdateCollectionInCache(updatedCollection);

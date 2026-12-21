@@ -81,7 +81,7 @@ public sealed class SmartListStoreUpdateTests : IDisposable
         await store.UpdateAsync(id, latest => RefreshWriteBack.CopyTo(refreshed, latest));
 
         // ...and the edit, which did not wait for the queue, is saved.
-        await store.SaveAsync(edited, stored => RefreshWriteBack.CopyTo(stored, edited));
+        Assert.NotNull(await store.SaveExistingAsync(edited, stored => RefreshWriteBack.CopyTo(stored, edited)));
 
         var result = (await store.GetByIdAsync(id))!;
         Assert.Null(result.RandomGroupSelection);
@@ -90,16 +90,36 @@ public sealed class SmartListStoreUpdateTests : IDisposable
     }
 
     [Fact]
-    public async Task SaveWithReconcile_ListNotStoredYet_JustSaves()
+    public async Task EditOfAListDeletedMeanwhile_IsNotSaved()
     {
+        // An edit never creates a list: saving one that was deleted while the edit was in flight would bring it back
         var store = new PlaylistStore(_fileSystem);
         var id = Guid.NewGuid();
+        await store.SaveAsync(NewPlaylist(id));
+        var edited = (await store.GetByIdAsync(id))!;
+        await store.DeleteAsync(id);
         var called = false;
 
-        await store.SaveAsync(NewPlaylist(id), _ => called = true);
+        Assert.Null(await store.SaveExistingAsync(edited, _ => called = true));
 
         Assert.False(called);
-        Assert.NotNull(await store.GetByIdAsync(id));
+        Assert.Null(await store.GetByIdAsync(id));
+        Assert.False(Directory.Exists(_fileSystem.GetSmartListFolderPath(id.ToString())));
+    }
+
+    [Fact]
+    public async Task EditOfAListConvertedMeanwhile_DoesNotOverwriteTheNewType()
+    {
+        var id = Guid.NewGuid();
+        var playlists = new PlaylistStore(_fileSystem);
+        await playlists.SaveAsync(NewPlaylist(id));
+        var edited = (await playlists.GetByIdAsync(id))!;
+        var collections = new CollectionStore(_fileSystem);
+        await collections.SaveAsync(new SmartCollectionDto { Id = id.ToString(), Name = "Converted" });
+
+        Assert.Null(await playlists.SaveExistingAsync(edited, _ => { }));
+
+        Assert.Equal("Converted", (await collections.GetByIdAsync(id))!.Name);
     }
 
     [Fact]

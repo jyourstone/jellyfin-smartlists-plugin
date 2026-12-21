@@ -83,17 +83,18 @@ namespace Jellyfin.Plugin.SmartLists.Services.Playlists
         public Task<SmartPlaylistDto> SaveAsync(SmartPlaylistDto smartPlaylist)
             => SmartListFileSystem.WithConfigWriteLockAsync(() => SaveCoreAsync(smartPlaylist));
 
-        public Task<SmartPlaylistDto> SaveAsync(SmartPlaylistDto smartPlaylist, Action<SmartPlaylistDto> reconcileWithStored)
-            => SmartListFileSystem.WithConfigWriteLockAsync(async () =>
+        public Task<SmartPlaylistDto?> SaveExistingAsync(SmartPlaylistDto smartPlaylist, Action<SmartPlaylistDto> reconcileWithStored)
+            => SmartListFileSystem.WithConfigWriteLockAsync<SmartPlaylistDto?>(async () =>
             {
                 ArgumentNullException.ThrowIfNull(smartPlaylist);
                 ArgumentNullException.ThrowIfNull(reconcileWithStored);
 
-                if (Guid.TryParse(smartPlaylist.Id, out var id) && await GetByIdAsync(id).ConfigureAwait(false) is { } stored)
+                if (!Guid.TryParse(smartPlaylist.Id, out var id) || await GetByIdAsync(id).ConfigureAwait(false) is not { } stored)
                 {
-                    reconcileWithStored(stored);
+                    return null;
                 }
 
+                reconcileWithStored(stored);
                 return await SaveCoreAsync(smartPlaylist).ConfigureAwait(false);
             });
 
