@@ -62,8 +62,9 @@ namespace Jellyfin.Plugin.SmartLists.Utilities
         /// and an edit never changes itself. That is always the custom images, which only the image endpoints
         /// change (whatever the request body said). Unless the edit removed Jellyfin items, it is also the
         /// statistics and Jellyfin IDs a refresh recorded; an edit that removed items waited for the queue
-        /// and cleared IDs on purpose. The users stay the ones the edit settled on, also for an all-users
-        /// list, where the edit may know a Jellyfin user the last refresh did not.
+        /// and cleared IDs on purpose. The users stay the ones the edit settled on; an all-users list keeps
+        /// those of both copies, since the edit and the last refresh may each know a Jellyfin user the other
+        /// does not.
         /// </summary>
         public static void CopyToEdit(SmartPlaylistDto stored, SmartPlaylistDto edited, bool editRemovedJellyfinItems)
         {
@@ -71,10 +72,26 @@ namespace Jellyfin.Plugin.SmartLists.Utilities
             ArgumentNullException.ThrowIfNull(edited);
 
             edited.CustomImages = stored.CustomImages;
-            if (!editRemovedJellyfinItems)
+            if (editRemovedJellyfinItems)
             {
-                CopyStatistics(stored, edited);
-                CopyPlaylistIdsByUser(stored, edited);
+                return;
+            }
+
+            CopyStatistics(stored, edited);
+            CopyPlaylistIdsByUser(stored, edited);
+
+            if (stored.AllUsers && edited.AllUsers)
+            {
+                // An all-users list is for every Jellyfin user: keep the ones a refresh added since the edit
+                // loaded the list as well as the ones only the edit knows
+                edited.UserPlaylists ??= [];
+                foreach (var mapping in stored.UserPlaylists ?? [])
+                {
+                    if (PlaylistUserResolver.FindMapping(edited, mapping.UserId) == null)
+                    {
+                        edited.UserPlaylists.Add(mapping);
+                    }
+                }
             }
         }
 

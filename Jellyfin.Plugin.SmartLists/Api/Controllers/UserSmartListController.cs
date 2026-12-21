@@ -865,11 +865,25 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                         try
                         {
                             // Only the enabled state is this request's to change, so it goes onto the
-                            // latest stored copy
-                            var enabledPlaylist = await playlistStore.UpdateAsync(Guid.Parse(id), latest => latest.Enabled = true);
+                            // latest stored copy, and only if that copy is still this user's: an admin edit
+                            // saved meanwhile can have taken the list out of their hands
+                            var stillTheirs = true;
+                            var enabledPlaylist = await playlistStore.UpdateAsync(Guid.Parse(id), latest =>
+                            {
+                                stillTheirs = IsUserInPlaylist(latest, GetCurrentUserId().ToString("N"));
+                                if (stillTheirs)
+                                {
+                                    latest.Enabled = true;
+                                }
+                            });
                             if (enabledPlaylist == null)
                             {
                                 return NotFound(new { message = "Smart list not found" });
+                            }
+
+                            if (!stillTheirs)
+                            {
+                                return Forbid();
                             }
 
                             Services.Shared.AutoRefreshService.Instance?.UpdatePlaylistInCache(enabledPlaylist);
@@ -902,10 +916,24 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
 
                         try
                         {
-                            var enabledCollection = await collectionStore.UpdateAsync(Guid.Parse(id), latest => latest.Enabled = true);
+                            // See the playlist branch: only if the latest stored copy is still this user's
+                            var stillTheirs = true;
+                            var enabledCollection = await collectionStore.UpdateAsync(Guid.Parse(id), latest =>
+                            {
+                                stillTheirs = Guid.TryParse(latest.UserId, out var ownerId) && ownerId == GetCurrentUserId();
+                                if (stillTheirs)
+                                {
+                                    latest.Enabled = true;
+                                }
+                            });
                             if (enabledCollection == null)
                             {
                                 return NotFound(new { message = "Smart list not found" });
+                            }
+
+                            if (!stillTheirs)
+                            {
+                                return Forbid();
                             }
 
                             Services.Shared.AutoRefreshService.Instance?.UpdateCollectionInCache(enabledCollection);

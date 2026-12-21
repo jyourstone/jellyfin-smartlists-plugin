@@ -152,6 +152,33 @@ public class RefreshWriteBackTests
     }
 
     [Fact]
+    public void CopyToEdit_AllUsersPlaylist_AlsoKeepsAUserTheRefreshAddedMeanwhile()
+    {
+        // The refresh added a Jellyfin user (B) and their playlist after the edit loaded the list
+        var stored = Playlist((UserA, "a-id"), (UserB, "b-id"));
+        stored.AllUsers = true;
+        var edited = Playlist((UserA, null));
+        edited.AllUsers = true;
+
+        RefreshWriteBack.CopyToEdit(stored, edited, editRemovedJellyfinItems: false);
+
+        Assert.Equal([UserA, UserB], edited.UserPlaylists!.Select(m => m.UserId));
+        Assert.Equal(["a-id", "b-id"], edited.UserPlaylists!.Select(m => m.JellyfinPlaylistId));
+    }
+
+    [Fact]
+    public void CopyToEdit_ExplicitUsers_DoesNotAddStoredUsers()
+    {
+        // The edit took user B off the list; the stored copy still has them
+        var stored = Playlist((UserA, "a-id"), (UserB, "b-id"));
+        var edited = Playlist((UserA, null));
+
+        RefreshWriteBack.CopyToEdit(stored, edited, editRemovedJellyfinItems: false);
+
+        Assert.Equal("a-id", Assert.Single(edited.UserPlaylists!).JellyfinPlaylistId);
+    }
+
+    [Fact]
     public void CopyToEdit_TakesTheStoredCustomImages()
     {
         // An image was deleted through its own endpoint after the edit loaded the list
