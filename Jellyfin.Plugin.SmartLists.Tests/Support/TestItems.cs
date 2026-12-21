@@ -102,9 +102,10 @@ public class TestLibraryManager : DispatchProxy
     internal static readonly ConcurrentDictionary<Guid, BaseItem> LinkedItems = new();
 
     /// <summary>
-    /// Answers <c>GetPeople(InternalPeopleQuery)</c>, keyed by the query's <c>ItemId</c>: the people of a
-    /// Similar To reference item, and of any item whose people are not seeded in the refresh cache.
-    /// Unregistered ids still throw.
+    /// An item's cast and crew, keyed by item id, for <c>GetPeople(InternalPeopleQuery)</c> - the call
+    /// people extraction and Similar To make. An item without an entry has no people. Lives here rather
+    /// than in a separate library manager because OperandFactory caches the GetPeople MethodInfo from the
+    /// FIRST library manager type it sees, process-wide: every test that extracts people must use this one.
     /// </summary>
     internal static readonly ConcurrentDictionary<Guid, List<PersonInfo>> People = new();
 
@@ -141,12 +142,6 @@ public class TestLibraryManager : DispatchProxy
             return linkedQuery.ItemIds.Select(itemId => LinkedItems[itemId]).ToList();
         }
 
-        if (targetMethod?.Name == "GetPeople" && args is { Length: 1 } && args[0] is InternalPeopleQuery peopleQuery
-            && People.TryGetValue(peopleQuery.ItemId, out var people))
-        {
-            return people;
-        }
-
         if (targetMethod?.Name == "GetItemList" && args is { Length: 1 } && args[0] is InternalItemsQuery query && query.ParentId != Guid.Empty)
         {
             // Fail loudly rather than answering []: an unregistered parent means the test reached a
@@ -178,6 +173,11 @@ public class TestLibraryManager : DispatchProxy
         if (targetMethod?.Name == "GetLinkedAlternateVersions" && args is { Length: 1 } && args[0] is Video linkedOf)
         {
             return LinkedAlternateVersions.TryGetValue(linkedOf.Id, out var linked) ? linked : new List<Video>();
+        }
+
+        if (targetMethod?.Name == "GetPeople" && args is { Length: 1 } && args[0] is InternalPeopleQuery peopleQuery)
+        {
+            return People.TryGetValue(peopleQuery.ItemId, out var people) ? people : new List<PersonInfo>();
         }
 
         throw new NotSupportedException(
