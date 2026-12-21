@@ -363,6 +363,14 @@
             fileInput.addEventListener('change', function () {
                 if (this.files && this.files.length > 0) {
                     var file = this.files[0];
+                    // The server refuses SVG covers (an SVG can carry script). Say so now, for a dropped
+                    // file as well, instead of failing after the list was saved
+                    if (file.type === 'image/svg+xml' || /\.svg$/i.test(file.name)) {
+                        this.value = '';
+                        resetDropZone();
+                        SmartLists.showNotification('SVG files cannot be used as cover images. Use a PNG, JPEG or WebP image instead.', 'warning');
+                        return;
+                    }
                     showFileSelected(file.name);
 
                     // Update preview thumbnail
