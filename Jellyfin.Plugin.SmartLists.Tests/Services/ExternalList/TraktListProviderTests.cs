@@ -173,10 +173,11 @@ public class TraktListProviderTests
         Assert.True(result.IsComplete);
     }
 
-    // A later page that fails fails the whole fetch: the pages already read are not the whole list.
+    // A later page that fails fails the whole fetch: the pages already read are not the whole list. A status
+    // that is not transient fails at once, without asking again.
     [Theory]
-    [InlineData(HttpStatusCode.TooManyRequests)]
-    [InlineData(HttpStatusCode.BadGateway)]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.InternalServerError)]
     public async Task FetchList_FailedLaterPage_Throws(HttpStatusCode status)
     {
         var api = StubHttp.Answering(r => r.Path != ItemsPath ? null : r.Query("page") == "1" ? Page(2, Movie("tt1")) : new StubResponse(status));
@@ -184,6 +185,59 @@ public class TraktListProviderTests
         await Assert.ThrowsAsync<HttpRequestException>(() => Fetch(api));
 
         Assert.Equal(2, api.Requests.Count);
+    }
+
+    /// <summary>
+    /// A two-page list whose <paramref name="failingPage"/> is answered <paramref name="failures"/> times
+    /// with <paramref name="status"/> and Retry-After: 0 (so a retry waits nothing) before its real page.
+    /// </summary>
+    private static StubHttp ListWithTransientPage(string failingPage, HttpStatusCode status, int failures)
+    {
+        var failed = 0;
+        return StubHttp.Answering(r =>
+            r.Path != ItemsPath ? null
+            : r.Query("page") == failingPage && failed++ < failures
+                ? new StubResponse(status, string.Empty, new Dictionary<string, string> { ["Retry-After"] = "0" })
+                : r.Query("page") switch
+                {
+                    "1" => Page(2, Movie("tt1")),
+                    "2" => Page(2, Movie("tt2")),
+                    _ => null,
+                });
+    }
+
+    // A page answered with a transient status (rate limited, or the service briefly unavailable) is asked
+    // for once more, each time with the client ID: one such answer no longer fails a long chart crawl.
+    [Theory]
+    [InlineData("1", HttpStatusCode.ServiceUnavailable, new[] { "1", "1", "2" })]
+    [InlineData("1", HttpStatusCode.TooManyRequests, new[] { "1", "1", "2" })]
+    [InlineData("2", HttpStatusCode.ServiceUnavailable, new[] { "1", "2", "2" })]
+    [InlineData("2", HttpStatusCode.TooManyRequests, new[] { "1", "2", "2" })]
+    [InlineData("2", HttpStatusCode.BadGateway, new[] { "1", "2", "2" })]
+    [InlineData("2", HttpStatusCode.GatewayTimeout, new[] { "1", "2", "2" })]
+    public async Task FetchList_TransientPage_IsAskedForOnceMore(string failingPage, HttpStatusCode status, string[] expectedPages)
+    {
+        var api = ListWithTransientPage(failingPage, status, failures: 1);
+
+        var result = await Fetch(api);
+
+        Assert.Equal(expectedPages, api.Requests.Select(r => r.Query("page")));
+        Assert.All(api.Requests, r => Assert.Equal("client-id", r.Header("trakt-api-key")));
+        Assert.Equal(["tt1", "tt2"], result.Entries.Select(e => e.ImdbId));
+        Assert.True(result.IsComplete);
+    }
+
+    // Only once: a page that answers a transient status again fails the fetch as before.
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    public async Task FetchList_TransientPageTwice_Throws(HttpStatusCode status)
+    {
+        var api = ListWithTransientPage("2", status, failures: 2);
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => Fetch(api));
+
+        Assert.Equal(["1", "2", "2"], api.Requests.Select(r => r.Query("page")));
     }
 
     // A 200 page that is not the expected JSON (an HTML error or challenge page, or a null body with no

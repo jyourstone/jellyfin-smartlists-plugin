@@ -10,14 +10,21 @@ namespace Jellyfin.Plugin.SmartLists.Tests.Services.ExternalList;
 /// The page markup here is hand-written from the provider's own patterns (data-target-link="/film/{slug}/",
 /// class="next" href="...", data-tmdb-id="..."); none is a captured Letterboxd page.
 ///
-/// PRECONDITION: resolving a film page waits a real 350 ms rate-limit delay first, with no seam to skip it,
-/// so these tests stop before film resolution: every list fetch here either fails on a list page or is
-/// refused before any request.
+/// The provider pauses 350 ms before each film page request; every fetch here sets that pause to zero.
+///
+/// Resolved film slugs are cached for the whole process (a static cache), so each test uses slugs no other
+/// test uses.
 /// </summary>
 public class LetterboxdListProviderTests
 {
+    private static LetterboxdListProvider Provider(StubHttp api)
+        => new(api, NullLogger<LetterboxdListProvider>.Instance) { FilmRequestDelay = TimeSpan.Zero };
+
     private static Task<ExternalListResult> Fetch(StubHttp api, string url)
-        => new LetterboxdListProvider(api, NullLogger<LetterboxdListProvider>.Instance).FetchListAsync(url, CancellationToken.None);
+        => Provider(api).FetchListAsync(url, CancellationToken.None);
+
+    private static string FilmPage(string? tmdbId)
+        => "<html><body class=\"film\"" + (tmdbId == null ? string.Empty : " data-tmdb-id=\"" + tmdbId + "\" data-tmdb-type=\"movie\"") + "></body></html>";
 
     private static string ListPage(string? nextHref, params string[] slugs)
         => "<html><body><ul class=\"poster-list\">"
@@ -82,7 +89,7 @@ public class LetterboxdListProviderTests
     // as if they were the whole list.
     [Theory]
     [InlineData(HttpStatusCode.ServiceUnavailable, "")]
-    [InlineData(HttpStatusCode.OK, ChallengePage)]   // 200 without films (without the fix it reaches film resolution and waits its 350 ms delay once)
+    [InlineData(HttpStatusCode.OK, ChallengePage)]   // 200 without films (without the fix it reaches film resolution)
     public async Task FetchList_FailedLaterListPage_ThrowsBeforeResolvingAnyFilm(HttpStatusCode status, string body)
     {
         var api = new StubHttp(new()
@@ -95,5 +102,75 @@ public class LetterboxdListProviderTests
 
         Assert.Equal(["/dave/watchlist/", "/dave/watchlist/page/2/"], api.Paths);
         Assert.All(api.Requests, r => Assert.Equal("letterboxd.com", r.Uri.Host));
+    }
+
+    // Every list page is read, then each film page gives the film's TMDB id at its place in the list.
+    // A film page that loads without a TMDB id is left out; the films after it keep their places.
+    [Fact]
+    public async Task FetchList_ResolvesEachFilmInListOrder()
+    {
+        var api = new StubHttp(new()
+        {
+            ["/dave/list/order/"] = (HttpStatusCode.OK, ListPage("/dave/list/order/page/2/", "order-a", "order-b")),
+            ["/dave/list/order/page/2/"] = (HttpStatusCode.OK, ListPage(null, "order-c", "order-d")),
+            ["/film/order-a/"] = (HttpStatusCode.OK, FilmPage("238")),
+            ["/film/order-b/"] = (HttpStatusCode.OK, FilmPage(null)),
+            ["/film/order-c/"] = (HttpStatusCode.OK, FilmPage("680")),
+            ["/film/order-d/"] = (HttpStatusCode.OK, FilmPage("603")),
+        });
+
+        var result = await Fetch(api, "https://letterboxd.com/dave/list/order/");
+
+        Assert.Equal(
+            [new ExternalListEntry(0, ExternalListItemKind.Movie, null, "238", null, null, null),
+             new ExternalListEntry(2, ExternalListItemKind.Movie, null, "680", null, null, null),
+             new ExternalListEntry(3, ExternalListItemKind.Movie, null, "603", null, null, null)],
+            result.Entries.OrderBy(e => e.Position));
+        Assert.Equal(3, result.TotalItems);
+        Assert.True(result.IsComplete);
+        Assert.Equal(6, api.Requests.Count);
+    }
+
+    // A film page that cannot be fetched fails the whole fetch: the films resolved are not the whole list.
+    [Fact]
+    public async Task FetchList_FailedFilmPage_Throws()
+    {
+        var api = new StubHttp(new()
+        {
+            ["/dave/list/blocked/"] = (HttpStatusCode.OK, ListPage(null, "blocked-a", "blocked-b", "blocked-c")),
+            ["/film/blocked-a/"] = (HttpStatusCode.OK, FilmPage("238")),
+            ["/film/blocked-b/"] = (HttpStatusCode.ServiceUnavailable, string.Empty),
+            ["/film/blocked-c/"] = (HttpStatusCode.OK, FilmPage("603")),
+        });
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => Fetch(api, "https://letterboxd.com/dave/list/blocked/"));
+
+        Assert.Contains("/film/blocked-b/", api.Paths);
+    }
+
+    // The films resolved before the failure stay cached, so the next fetch asks only for the rest.
+    [Fact]
+    public async Task FetchList_AfterAFailedFilmPage_AsksOnlyForTheFilmsNotResolved()
+    {
+        const string url = "https://letterboxd.com/dave/list/retry/";
+        var list = ListPage(null, "retry-a", "retry-b", "retry-c");
+        var first = new StubHttp(new()
+        {
+            ["/dave/list/retry/"] = (HttpStatusCode.OK, list),
+            ["/film/retry-a/"] = (HttpStatusCode.OK, FilmPage("238")),
+            ["/film/retry-b/"] = (HttpStatusCode.OK, FilmPage("680")),
+            ["/film/retry-c/"] = (HttpStatusCode.TooManyRequests, string.Empty),
+        });
+        var second = new StubHttp(new()
+        {
+            ["/dave/list/retry/"] = (HttpStatusCode.OK, list),
+            ["/film/retry-c/"] = (HttpStatusCode.OK, FilmPage("603")),
+        });
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => Fetch(first, url));
+        var result = await Fetch(second, url);
+
+        Assert.Equal(["/dave/list/retry/", "/film/retry-c/"], second.Paths);
+        Assert.Equal(["238", "680", "603"], result.Entries.OrderBy(e => e.Position).Select(e => e.TmdbId));
     }
 }

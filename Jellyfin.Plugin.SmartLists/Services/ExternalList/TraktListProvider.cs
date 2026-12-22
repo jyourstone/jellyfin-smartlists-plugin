@@ -86,13 +86,10 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
 
                     var requestUrl = $"{ApiBaseUrl}{apiPath}?page={page}&limit={PageSize}&extended=full";
 
-                    using var request = new HttpRequestMessage(HttpMethod.Get, requestUrl);
-                    request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-                    request.Headers.Add("trakt-api-version", "2");
-                    request.Headers.Add("trakt-api-key", clientId);
-                    request.Headers.TryAddWithoutValidation("User-Agent", ExternalListUserAgent.Resolve("JellyfinSmartLists/1.0"));
-
-                    using var response = await httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+                    // A transient status (429, 502, 503, 504) is asked for once more: a chart has no page cap
+                    using var response = await ExternalListRetry.SendAsync(
+                        () => SendPageRequestAsync(httpClient, requestUrl, clientId, cancellationToken),
+                        cancellationToken).ConfigureAwait(false);
 
                     // Also on a later page: the pages already read returned as complete would drop the rest from the smart list
                     if (!response.IsSuccessStatusCode)
@@ -152,6 +149,20 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                 totalFetched, url, result.ImdbIds.Count, result.TmdbIds.Count, result.TvdbIds.Count);
 
             return result;
+        }
+
+        /// <summary>
+        /// Sends one page request with the Trakt headers.
+        /// </summary>
+        private static async Task<HttpResponseMessage> SendPageRequestAsync(HttpClient httpClient, string requestUrl, string clientId, CancellationToken cancellationToken)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, requestUrl);
+            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+            request.Headers.Add("trakt-api-version", "2");
+            request.Headers.Add("trakt-api-key", clientId);
+            request.Headers.TryAddWithoutValidation("User-Agent", ExternalListUserAgent.Resolve("JellyfinSmartLists/1.0"));
+
+            return await httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
         }
 
         /// <summary>

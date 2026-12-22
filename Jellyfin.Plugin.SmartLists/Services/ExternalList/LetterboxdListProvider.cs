@@ -21,7 +21,6 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
     {
         private const string BaseUrl = "https://letterboxd.com";
         private const int MaxConcurrentFilmRequests = 3;
-        private const int DelayBetweenRequestsMs = 350;
         private const int MaxPages = 50;
 
         private readonly IHttpClientFactory _httpClientFactory;
@@ -38,6 +37,11 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
             _httpClientFactory = httpClientFactory;
             _logger = logger;
         }
+
+        /// <summary>
+        /// Gets the pause before each film page request (rate limiting). Tests set it to zero.
+        /// </summary>
+        internal TimeSpan FilmRequestDelay { get; init; } = TimeSpan.FromMilliseconds(350);
 
         /// <inheritdoc />
         public bool CanHandle(string url)
@@ -173,14 +177,23 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                 }
 
                 await semaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+                // A film page that failed fails the fetch: start no more requests, let those in flight finish
+                if (tasks.Exists(t => t.IsFaulted))
+                {
+                    break;
+                }
+
                 tasks.Add(FetchFilmTmdbIdAsync(slug, position, result, resultLock, semaphore, cancellationToken));
             }
 
+            // Throws the first film page failure: the films resolved are not the whole list
             await Task.WhenAll(tasks).ConfigureAwait(false);
         }
 
         /// <summary>
-        /// Fetches a single film page to extract its TMDB ID.
+        /// Fetches a single film page to extract its TMDB ID. A page that cannot be fetched throws;
+        /// a page without a TMDB ID leaves the film out.
         /// </summary>
         private async Task FetchFilmTmdbIdAsync(
             string slug,
@@ -195,7 +208,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                 Interlocked.Increment(ref _uncachedCount);
 
                 // Rate-limit: small delay before each request
-                await Task.Delay(DelayBetweenRequestsMs, cancellationToken).ConfigureAwait(false);
+                await Task.Delay(FilmRequestDelay, cancellationToken).ConfigureAwait(false);
 
                 var filmUrl = BaseUrl + "/film/" + slug + "/";
                 var html = await FetchPageAsync(filmUrl, cancellationToken).ConfigureAwait(false);
@@ -215,14 +228,6 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                 {
                     _logger.LogDebug("No TMDB ID found for Letterboxd film: {Slug}", slug);
                 }
-            }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogDebug(ex, "Failed to fetch TMDB ID for Letterboxd film: {Slug}", slug);
             }
             finally
             {

@@ -220,7 +220,8 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
 
         /// <summary>
         /// Requests one TMDB answer (one page when <paramref name="page"/> is set) and returns it with its item array.
-        /// A failed request or an answer without the array throws, also on a later page.
+        /// A failed request or an answer without the array throws, also on a later page. A transient
+        /// status (429, 502, 503, 504) is asked for once more first.
         /// </summary>
         private static async Task<(TResponse Response, TmdbItem[] Items)> GetItemsAsync<TResponse>(
             HttpClient httpClient,
@@ -232,7 +233,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
             where TResponse : class
         {
             var requestUrl = $"{ApiBaseUrl}{apiPath}?api_key={Uri.EscapeDataString(tmdbApiKey)}" + (page == null ? string.Empty : $"&page={page}");
-            using var response = await httpClient.GetAsync(requestUrl, cancellationToken).ConfigureAwait(false);
+            using var response = await ExternalListRetry.SendAsync(() => httpClient.GetAsync(requestUrl, cancellationToken), cancellationToken).ConfigureAwait(false);
 
             if (!response.IsSuccessStatusCode)
             {

@@ -1,5 +1,6 @@
 using Jellyfin.Plugin.SmartLists.Services.ExternalList;
 using Jellyfin.Plugin.SmartLists.Services.Shared;
+using Jellyfin.Plugin.SmartLists.Tests.Support;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Jellyfin.Plugin.SmartLists.Tests.Services.ExternalList;
@@ -97,11 +98,32 @@ public class ExternalListFetchFailureTests
         Assert.Equal(0, provider.Calls);
     }
 
+    // A URL no provider recognises is a failed list too, reported for the whole drain with one warning.
     [Fact]
-    public async Task UnsupportedUrl_IsNotReportedAsFailed()
+    public async Task UnsupportedUrl_IsReportedAsFailed()
     {
-        var service = new ExternalListService([new FakeProvider()], NullLogger<ExternalListService>.Instance);
+        const string unsupported = "https://unsupported.test/list/1";
+        var provider = new FakeProvider();
+        var service = new ExternalListService([provider], NullLogger<ExternalListService>.Instance);
+        var cache = new RefreshQueueService.RefreshCache();
 
-        Assert.Empty(await service.PreFetchListsAsync(["https://unsupported.test/list/1"], new RefreshQueueService.RefreshCache(), CancellationToken.None));
+        Assert.Equal([unsupported], await service.PreFetchListsAsync([unsupported], cache, CancellationToken.None));
+        Assert.Equal([unsupported], await service.PreFetchListsAsync([unsupported], cache, CancellationToken.None));
+
+        Assert.Contains("No external list provider found", Assert.Single(cache.Warnings), StringComparison.Ordinal);
+        Assert.Equal(0, provider.Calls);
+    }
+
+    // A Scrob list URL stops matching when the Scrob server URL setting is cleared or changed (none is
+    // configured in tests). Its lists are left unchanged instead of being emptied at the next refresh.
+    [Fact]
+    public async Task ScrobUrlWithoutItsConfiguredServer_IsReportedAsFailed()
+    {
+        const string scrobUrl = "https://scrob.example.test/list/12";
+        var api = StubHttp.Answering(_ => null);
+        var service = new ExternalListService([new ScrobListProvider(api, NullLogger<ScrobListProvider>.Instance)], NullLogger<ExternalListService>.Instance);
+
+        Assert.Equal([scrobUrl], await service.PreFetchListsAsync([scrobUrl], new RefreshQueueService.RefreshCache(), CancellationToken.None));
+        Assert.Empty(api.Requests);
     }
 }

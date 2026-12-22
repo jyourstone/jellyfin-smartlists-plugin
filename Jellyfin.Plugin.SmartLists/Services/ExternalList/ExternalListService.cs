@@ -90,10 +90,12 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                 var provider = _providers.FirstOrDefault(p => p.CanHandle(url));
                 if (provider == null)
                 {
+                    // A failed list too: a Scrob URL stops matching when the server URL setting is cleared or changed
                     var msg = "No external list provider found for URL: " + url;
                     _logger.LogWarning("{Warning}", msg);
                     cache.Warnings.Add(msg);
                     cache.ExternalListData[url] = new ExternalListResult();
+                    cache.FailedExternalLists[url] = 0;
                     continue;
                 }
 
