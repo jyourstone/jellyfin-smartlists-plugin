@@ -169,7 +169,7 @@ public sealed class SmartListControllerRestoreTests : IDisposable
         {
             Id = id,
             Name = "Shared",
-            MediaTypes = ["Movie"],
+            MediaTypes = [MediaTypes.Movie],
             UserPlaylists = [new() { UserId = _admin.Id.ToString("N") }, new() { UserId = member.Id.ToString("N") }],
             ListedUsersCanManage = value,
         };
@@ -177,6 +177,30 @@ public sealed class SmartListControllerRestoreTests : IDisposable
         await RestoreAsync(Entry(id + "/config.json", Json(shared)));
 
         Assert.Equal(value, (await _h.Playlists.GetByIdAsync(Guid.Parse(id)))!.ListedUsersCanManage);
+    }
+
+    /// <summary>
+    /// A shared playlist switched on whose other user is gone is restored for the caller alone, and the option, which
+    /// only applies to several users, does not come back with it.
+    /// </summary>
+    [Fact]
+    public async Task ASharedPlaylistSwitchedOn_RestoredForOneUser_IsNotOn()
+    {
+        var id = NewId();
+        var shared = new SmartPlaylistDto
+        {
+            Id = id,
+            Name = "Shared",
+            MediaTypes = [MediaTypes.Movie],
+            UserPlaylists = [new() { UserId = Guid.NewGuid().ToString("N") }, new() { UserId = _admin.Id.ToString("N") }],
+            ListedUsersCanManage = true,
+        };
+
+        await RestoreAsync(Entry(id + "/config.json", Json(shared)));
+
+        var restored = (await _h.Playlists.GetByIdAsync(Guid.Parse(id)))!;
+        Assert.Equal(_admin.Id, Guid.Parse(Assert.Single(restored.UserPlaylists!).UserId!));
+        Assert.NotEqual(true, restored.ListedUsersCanManage);
     }
 
     [Fact]

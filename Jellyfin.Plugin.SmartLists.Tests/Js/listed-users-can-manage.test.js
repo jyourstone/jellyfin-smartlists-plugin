@@ -2,11 +2,12 @@
 // "Listed users can manage this playlist": the admin-only switch for a playlist with several
 // users. Pinned here: what the admin form sends, when the switch shows, how a saved list's
 // value is read (only true is on; no value, from before the option existed, reads as off),
-// and what the list card and the user page's list make of it.
+// what filling the form from a saved list leaves in the Sharing fields, and what the list
+// card makes of it.
 //
-// populateFormFromDto itself is not run: it drives the whole form (tab switch, type change,
-// async user loading, rules, sorts) and needs a real DOM. The value it puts in the switch
-// is SmartLists.listedUsersCanManage, pinned below.
+// populateFormFromDto drives the whole form (tab switch, type change, async user loading,
+// rules, sorts); it is run here with everything it calls stubbed out but the helpers that
+// set the Sharing fields.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { loadSmartLists } = require('./support/load-config');
@@ -43,43 +44,24 @@ test('isSharedPlaylist: only a playlist for several named users', function () {
     assert.equal(SL.isSharedPlaylist({ Type: 'Collection', UserId: 'a' }), false);
 });
 
-test('isManagedOnUserPage: the user page lists a shared playlist only when switched on, never all-users, as the server does', function () {
-    assert.equal(SL.isManagedOnUserPage(shared()), false, 'a shared playlist from before the option');
-    assert.equal(SL.isManagedOnUserPage(shared(true)), true);
-    assert.equal(SL.isManagedOnUserPage(shared(false)), false);
-    assert.equal(SL.isManagedOnUserPage({ UserPlaylists: [{ UserId: 'a' }] }), true, 'one user is always that user\'s own');
-    assert.equal(SL.isManagedOnUserPage({ UserPlaylists: [{ UserId: 'a' }], ListedUsersCanManage: false }), true, 'one user is always that user\'s own');
-    assert.equal(SL.isManagedOnUserPage({ AllUsers: true, UserPlaylists: [{ UserId: 'a' }], ListedUsersCanManage: true }), false);
-    assert.equal(SL.isManagedOnUserPage({ Type: 'Collection', UserId: 'a' }), true);
-});
-
 // ===== What the admin form sends =====
 
-function switchPage(checked) {
-    return el({}, { '#playlistListedUsersCanManage': el({ checked: checked }) });
-}
-
-test('collectListedUsersCanManage: the switch is sent only for several users, not for one or for all users', function () {
-    assert.equal(SL.collectListedUsersCanManage(switchPage(true), false, ['a', 'b']), true);
-    assert.equal(SL.collectListedUsersCanManage(switchPage(false), false, ['a', 'b']), false);
-    assert.equal(SL.collectListedUsersCanManage(switchPage(true), false, ['a']), undefined);
-    assert.equal(SL.collectListedUsersCanManage(switchPage(true), true, []), undefined);
+// The fake ApiClient keeps each request and never answers, so nothing after the call runs
+const requests = [];
+const sender = loadSmartLists({
+    globals: {
+        ApiClient: {
+            getUrl: function (p) { return 'http://jf/' + p; },
+            getCurrentUserId: function () { return 'admin-id'; },
+            ajax: function (request) { requests.push(request); return new Promise(noop); }
+        },
+        scrollTo: noop
+    }
 });
 
-test('collectListedUsersCanManage: a page without the switch (the user page) sends nothing', function () {
-    assert.equal(userSL.collectListedUsersCanManage(el(), false, ['a', 'b']), undefined);
-});
-
-// The admin create form for a playlist: a name, a media type, the users ticked, and the switch.
-// The fake ApiClient keeps the request and never answers, so nothing after the call runs.
+// The admin create form for a playlist: a name, a media type, the users ticked, and the switch
 function createRequest(userIds, allUsers, checked) {
-    const requests = [];
-    const apiClient = {
-        getUrl: function (p) { return 'http://jf/' + p; },
-        getCurrentUserId: function () { return 'admin-id'; },
-        ajax: function (request) { requests.push(request); return new Promise(noop); }
-    };
-    const sl = loadSmartLists({ globals: { ApiClient: apiClient, scrollTo: noop } });
+    requests.length = 0;
     const page = el({}, {
         '#playlistName': el({ value: 'Family' }),
         '#listType': el({ value: 'Playlist' }),
@@ -90,7 +72,7 @@ function createRequest(userIds, allUsers, checked) {
         }),
         '#playlistListedUsersCanManage': el({ checked: checked })
     });
-    sl.createPlaylist(page);
+    sender.createPlaylist(page);
     assert.equal(requests.length, 1, 'the form was not sent');
     return asJson(JSON.parse(requests[0].data));
 }
@@ -103,15 +85,14 @@ test('createPlaylist: a playlist for several users sends the switch as ticked', 
 test('createPlaylist: a playlist for one user or for all users leaves the switch out', function () {
     assert.equal('ListedUsersCanManage' in createRequest(['a'], false, true), false);
     assert.equal('ListedUsersCanManage' in createRequest([], true, true), false);
+    assert.equal('ListedUsersCanManage' in createRequest(['a', 'b'], true, true), false, 'all users, with users still ticked under it');
 });
 
 // ===== When the switch shows =====
 
-// A hidden-or-shown element, with the inline style updatePublicCheckboxVisibility sets
+// A hidden-or-shown element, with the inline style the page code sets
 function styled() {
-    const style = { display: '' };
-    style.removeProperty = function (name) { style[name] = ''; };
-    return el({ style: style });
+    return el({ style: { display: '' } });
 }
 
 // Which Sharing parts show after the update, starting with all of them shown or all hidden
@@ -143,6 +124,66 @@ test('updatePublicCheckboxVisibility: public for one user, the switch for severa
         assert.deepEqual(sharingVisibility(['a', 'b'], false, startShown), { public: false, manage: true, title: true });
         assert.deepEqual(sharingVisibility([], true, startShown), { public: false, manage: false, title: false });
     });
+});
+
+// ===== Filling the form from a saved list =====
+
+// populateFormFromDto, with every other SmartLists function it calls a no-op but the ones that
+// read a saved list or set a field, on a page holding only the Sharing fields
+function formFiller(page) {
+    const sl = loadSmartLists({ page: page });
+    const real = ['populateFormFromDto', 'setElementChecked', 'setElementValue', 'isSharedPlaylist', 'listedUsersCanManage'];
+    Object.keys(sl).forEach(function (key) {
+        if (typeof sl[key] === 'function' && real.indexOf(key) === -1) {
+            sl[key] = noop;
+        }
+    });
+    // Edit mode loads the list's images, then re-syncs the fold
+    sl.loadExistingImages = function () { return new Promise(noop); };
+    const form = {
+        manage: el({ checked: false }),
+        public: styled(),
+        title: styled()
+    };
+    form.page = el({}, {
+        '#playlistListedUsersCanManage': page === 'user' ? null : form.manage,
+        '#publicCheckboxContainer': form.public,
+        '#sharingSectionTitle': form.title
+    });
+    form.edit = function (playlist) {
+        sl.populateFormFromDto(form.page, playlist, { editMode: true, playlistId: 'abc' });
+        return form;
+    };
+    return form;
+}
+
+test('populateFormFromDto: the switch takes a saved playlist\'s value, and a collection unticks it', function () {
+    const form = formFiller('admin');
+    assert.equal(form.edit(shared(true)).manage.checked, true);
+    // Converting this collection to a playlist for several users must not send the previous list's tick
+    assert.equal(form.edit({ Type: 'Collection', UserId: 'a' }).manage.checked, false);
+    assert.equal(form.edit(shared(true)).edit(shared()).manage.checked, false, 'from before the option');
+});
+
+test('populateFormFromDto: a template has no users and leaves the switch as it is, like the users', function () {
+    const form = formFiller('admin').edit(shared(true));
+    assert.equal(form.edit({ Type: 'Playlist', Name: 'Template' }).manage.checked, true);
+});
+
+test('populateFormFromDto: the user page hides "Make playlist public" for a playlist for several users, and shows it for the next list', function () {
+    const form = formFiller('user');
+    const shown = function () {
+        return { public: form.public.style.display !== 'none', title: form.title.style.display !== 'none' };
+    };
+    form.edit(shared(true));
+    assert.deepEqual(shown(), { public: false, title: false });
+    form.edit({ Type: 'Playlist', UserPlaylists: [{ UserId: 'a' }] });
+    assert.deepEqual(shown(), { public: true, title: true });
+});
+
+test('populateFormFromDto: the admin page leaves "Make playlist public" to the user selection', function () {
+    const form = formFiller('admin').edit(shared(true));
+    assert.equal(form.public.style.display, '');
 });
 
 // ===== The More options fold =====

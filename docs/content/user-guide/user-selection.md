@@ -57,6 +57,8 @@ A playlist for several selected users has a **Listed users can manage this playl
 - **Off** (the default): only administrators manage the playlist. It does not appear on the selected users' user page, but each of them still gets their own Jellyfin playlist.
 - **On**: the playlist appears on the user page of every selected user, and any of them can edit, refresh, disable, convert or delete it. A change one user makes applies to everyone: deleting it deletes it for all of them, and converting it to a collection makes it that user's alone.
 
+The option turns off when the playlist no longer has several named users (one user left, or **All users**), and has to be turned on again after adding users.
+
 The option is also off for playlists for several users created before it existed: they stay off the user page, as before, and requests that their users send to the plugin's API directly are refused too. Edit such a playlist and turn the option on to let its users manage it. The list card on the admin page shows which way each playlist for several users is set.
 
 !!! warning "All-User Playlists and User Page Access"

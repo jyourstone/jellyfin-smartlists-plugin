@@ -155,6 +155,7 @@ public class SavedListJsonTests
             MediaTypes = [MediaTypes.Audio],
             AllUsers = true,
             UserPlaylists = [new SmartPlaylistDto.UserPlaylistMapping { UserId = Guid.NewGuid().ToString("N"), JellyfinPlaylistId = "abc" }],
+            ListedUsersCanManage = true,
         };
 
         var json = JsonSerializer.Serialize(playlist, Options);
@@ -162,6 +163,7 @@ public class SavedListJsonTests
 
         Assert.Equal(json, JsonSerializer.Serialize<SmartListDto>(read, Options));
         Assert.Equal("abc", Assert.Single(read.UserPlaylists!).JellyfinPlaylistId);
+        Assert.True(read.ListedUsersCanManage);
     }
 
     [Fact]
@@ -189,8 +191,8 @@ public class SavedListJsonTests
     // ---- ListedUsersCanManage ----------------------------------------------------------------------------
 
     /// <summary>
-    /// A playlist saved before the option existed has no value, which counts as off. Loading and saving it must
-    /// keep it that way: written back with a value, it would be read as one the admin chose.
+    /// A playlist saved before the option existed has no value, which counts as off. Loading and saving it keeps the
+    /// file as it was: no value is left out, not written as one.
     /// </summary>
     [Fact]
     public async Task ListedUsersCanManage_MissingFromAFile_LoadsAsNoValue_AndIsNotWrittenBack()
@@ -212,20 +214,6 @@ public class SavedListJsonTests
         var saved = File.ReadAllText(data.PathOf("smartlists/" + id + "/config.json"));
         Assert.Contains("Renamed", saved);
         Assert.DoesNotContain("ListedUsersCanManage", saved);
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void ListedUsersCanManage_RoundTrips(bool value)
-    {
-        SmartListDto playlist = new SmartPlaylistDto { Id = Guid.NewGuid().ToString(), Name = "Shared", MediaTypes = [MediaTypes.Movie], ListedUsersCanManage = value };
-
-        var json = JsonSerializer.Serialize(playlist, Options);
-        var read = Assert.IsType<SmartPlaylistDto>(JsonSerializer.Deserialize<SmartListDto>(json, Options));
-
-        Assert.Contains("\"ListedUsersCanManage\": " + (value ? "true" : "false"), json);
-        Assert.Equal(value, read.ListedUsersCanManage);
     }
 
     // ---- Legacy fields -----------------------------------------------------------------------------------

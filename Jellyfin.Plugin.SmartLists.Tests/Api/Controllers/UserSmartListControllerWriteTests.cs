@@ -15,7 +15,8 @@ namespace Jellyfin.Plugin.SmartLists.Tests.Api.Controllers;
 /// <list type="bullet">
 /// <item>The users a playlist is for are never the body's: a created or converted playlist is the caller's
 /// alone, and an edit keeps the stored users and their Jellyfin playlist ids, every member's included. Nor is
-/// <c>ListedUsersCanManage</c>: a created or converted playlist stores it off, and an edit keeps the stored value.</item>
+/// <c>ListedUsersCanManage</c>: a created or converted playlist is not stored with it on, and an edit keeps the
+/// stored value. Nor is <c>Public</c> on a playlist for several users: it stays private.</item>
 /// <item>A collection the caller creates or converts is the caller's.</item>
 /// <item>The body sets the name and the rules. The custom images and the creation date stay the stored list's.</item>
 /// <item>A conversion keeps the list's id, its uploaded images and their record.</item>
@@ -41,6 +42,7 @@ public sealed class UserSmartListControllerWriteTests : IDisposable
             Name = "For both of us",
             MediaTypes = [MediaTypes.Movie],
             UserPlaylists = [ControllerHarness.Mapping(caller), ControllerHarness.Mapping(friend)],
+            ListedUsersCanManage = true,
         };
 
         var created = Assert.IsType<CreatedAtActionResult>((await _h.UserController(caller).CreateUserSmartList(body)).Result);
@@ -49,6 +51,7 @@ public sealed class UserSmartListControllerWriteTests : IDisposable
         var stored = await _h.StoredPlaylistAsync(id);
         Assert.Equal(new[] { Extraction.Key(caller) }, ControllerHarness.UserIds(stored));
         Assert.False(stored.AllUsers);
+        Assert.NotEqual(true, stored.ListedUsersCanManage);
         Assert.Equal(id, Assert.Single(_h.QueuedRefreshes()).ListId);
     }
 
@@ -74,6 +77,7 @@ public sealed class UserSmartListControllerWriteTests : IDisposable
         Assert.Equal(
             new[] { "Genres Contains Drama | ProductionYear GreaterThan 2000", "Genres Contains " },
             stored.ExpressionSets.Select(set => string.Join(" | ", set.Expressions!.Select(e => $"{e.MemberName} {e.Operator} {e.TargetValue}"))));
+        Assert.NotEqual(true, stored.ListedUsersCanManage);
     }
 
     // ----- Edit -----
@@ -146,6 +150,25 @@ public sealed class UserSmartListControllerWriteTests : IDisposable
         Assert.Equal(expected, ControllerHarness.Mappings((SmartPlaylistDto)Assert.Single(_h.QueuedRefreshes()).ListData!));
     }
 
+    /// <summary>
+    /// A playlist for several users is never public: its next refresh would open every member's Jellyfin playlist to
+    /// everyone. The user page sends its "Make playlist public" box as it is, so a member must not be able to tick it.
+    /// </summary>
+    [Fact]
+    public async Task AnEditByAMemberOfASharedPlaylist_ThatAsksForItPublic_StoresItPrivate()
+    {
+        var owner = _h.AddUser("owner");
+        var member = _h.AddUser("member");
+        var playlist = await _h.SeedSharedPlaylistAsync(owner, member, listedUsersCanManage: true);
+        var body = new SmartPlaylistDto { Id = playlist.Id, Name = "Public now?", MediaTypes = [MediaTypes.Movie], Public = true };
+
+        Assert.IsType<OkObjectResult>((await _h.UserController(member).UpdateSmartList(playlist.Id!, body)).Result);
+
+        var stored = await _h.StoredPlaylistAsync(playlist.Id!);
+        Assert.Equal("Public now?", stored.Name);
+        Assert.False(stored.Public);
+    }
+
     // ----- Convert -----
 
     [Fact]
@@ -190,6 +213,7 @@ public sealed class UserSmartListControllerWriteTests : IDisposable
             Name = collection.Name,
             MediaTypes = [MediaTypes.Movie],
             UserPlaylists = [ControllerHarness.Mapping(friend), ControllerHarness.Mapping(caller)],
+            ListedUsersCanManage = true,
         };
 
         Assert.IsType<OkObjectResult>((await _h.UserController(caller).UpdateSmartList(collection.Id!, body)).Result);
@@ -197,6 +221,7 @@ public sealed class UserSmartListControllerWriteTests : IDisposable
         Assert.Null(await _h.Collections.GetByIdAsync(Guid.Parse(collection.Id!)));
         var stored = await _h.StoredPlaylistAsync(collection.Id!);
         Assert.Equal(new[] { Extraction.Key(caller) }, ControllerHarness.UserIds(stored));
+        Assert.NotEqual(true, stored.ListedUsersCanManage);
         Assert.Equal(created, stored.DateCreated);
         Assert.Equal(recordBefore, stored.CustomImages!.OrderBy(i => i.Key).ToList());
         Assert.Equal(imagesBefore, _h.ImageFiles(collection.Id!));
@@ -221,29 +246,6 @@ public sealed class UserSmartListControllerWriteTests : IDisposable
 
     // ----- Listed users can manage -----
 
-    /// <summary>A playlist the user page creates is new, so it is stored switched off, whatever the body says.</summary>
-    [Fact]
-    public async Task CreatingAPlaylist_StoresListedUsersCanManageOff_WhateverTheBodySays()
-    {
-        var caller = _h.AddUser("caller");
-        var body = new SmartPlaylistDto { Name = "Mine", MediaTypes = [MediaTypes.Movie], ListedUsersCanManage = true };
-
-        var created = Assert.IsType<CreatedAtActionResult>((await _h.UserController(caller).CreateUserSmartList(body)).Result);
-
-        Assert.False((await _h.StoredPlaylistAsync(Assert.IsAssignableFrom<SmartListDto>(created.Value).Id!)).ListedUsersCanManage);
-    }
-
-    [Fact]
-    public async Task CreatingAPlaylistFromSimpleRules_StoresListedUsersCanManageOff()
-    {
-        var caller = _h.AddUser("caller");
-        var request = new UserSmartListController.CreatePlaylistRequest { Name = "Simple", MediaTypes = [MediaTypes.Movie] };
-
-        var created = Assert.IsType<CreatedAtActionResult>((await _h.UserController(caller).CreateUserPlaylist(request)).Result);
-
-        Assert.False((await _h.StoredPlaylistAsync(Assert.IsType<SmartPlaylistDto>(created.Value).Id!)).ListedUsersCanManage);
-    }
-
     /// <summary>
     /// An edit keeps the stored value, set or not, whatever the body says: on a shared playlist the caller may
     /// manage (switched on; the other states refuse the edit) and on the caller's own one, where it has no effect.
@@ -260,11 +262,7 @@ public sealed class UserSmartListControllerWriteTests : IDisposable
         var owner = _h.AddUser("owner");
         var caller = _h.AddUser("caller");
         var playlist = shared
-            ? await _h.SeedPlaylistAsync(owner, p =>
-            {
-                p.UserPlaylists = [ControllerHarness.Mapping(owner), ControllerHarness.Mapping(caller)];
-                p.ListedUsersCanManage = stored;
-            })
+            ? await _h.SeedSharedPlaylistAsync(owner, caller, stored)
             : await _h.SeedPlaylistAsync(caller, p => p.ListedUsersCanManage = stored);
         var body = new SmartPlaylistDto { Id = playlist.Id, Name = "Renamed", MediaTypes = [MediaTypes.Movie], ListedUsersCanManage = sent };
 
@@ -273,18 +271,6 @@ public sealed class UserSmartListControllerWriteTests : IDisposable
         var after = await _h.StoredPlaylistAsync(playlist.Id!);
         Assert.Equal("Renamed", after.Name);
         Assert.Equal(stored, after.ListedUsersCanManage);
-    }
-
-    [Fact]
-    public async Task ConvertingACollectionToAPlaylist_StoresListedUsersCanManageOff_WhateverTheBodySays()
-    {
-        var caller = _h.AddUser("caller", canManageCollections: true);
-        var collection = await _h.SeedCollectionAsync(caller);
-        var body = new SmartPlaylistDto { Id = collection.Id, Name = collection.Name, MediaTypes = [MediaTypes.Movie], ListedUsersCanManage = true };
-
-        Assert.IsType<OkObjectResult>((await _h.UserController(caller).UpdateSmartList(collection.Id!, body)).Result);
-
-        Assert.False((await _h.StoredPlaylistAsync(collection.Id!)).ListedUsersCanManage);
     }
 
     // ----- Helpers -----

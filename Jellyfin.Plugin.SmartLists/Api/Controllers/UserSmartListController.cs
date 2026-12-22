@@ -594,7 +594,6 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                     MaxPlayTimeMinutes = 0,
                     Public = false,
                     AllUsers = false,
-                    ListedUsersCanManage = false,
                     UserPlaylists =
                     [
                         new SmartPlaylistDto.UserPlaylistMapping
@@ -1145,6 +1144,7 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                 if (list is SmartPlaylistDto requestedPlaylist)
                 {
                     requestedPlaylist.AllUsers = false;
+                    requestedPlaylist.ListedUsersCanManage = null;
                 }
 
                 if (await RefuseUnlessOwnedAsync(id).ConfigureAwait(false) is { } refusal)
@@ -1200,7 +1200,6 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                     playlistDto.AllUsers = false;
                     playlistDto.UserId = existingPlaylist.UserId;
                     playlistDto.UserPlaylists = existingPlaylist.UserPlaylists;
-                    playlistDto.ListedUsersCanManage = existingPlaylist.ListedUsersCanManage;
                     playlistDto.Type = Core.Enums.SmartListType.Playlist;
                     
                     // Preserve original creation timestamp
@@ -1239,8 +1238,13 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
 
                     // Save updated playlist against the latest stored copy: an edit that did not wait for the
                     // queue can land just after a refresh of this list finished, and the custom images belong
-                    // to the image endpoints
-                    if (await playlistStore.SaveExistingAsync(playlistDto, stored => RefreshWriteBack.CopyToEdit(stored, playlistDto, processingLock != null)) == null)
+                    // to the image endpoints. So does whether the listed users may manage it, which only the
+                    // admin page decides: one who switched it off during this edit is not undone.
+                    if (await playlistStore.SaveExistingAsync(playlistDto, stored =>
+                        {
+                            RefreshWriteBack.CopyToEdit(stored, playlistDto, processingLock != null);
+                            playlistDto.ListedUsersCanManage = stored.ListedUsersCanManage;
+                        }) == null)
                     {
                         // Deleted or converted by another request while this edit was being saved
                         return NotFound(new { message = "Smart playlist not found" });

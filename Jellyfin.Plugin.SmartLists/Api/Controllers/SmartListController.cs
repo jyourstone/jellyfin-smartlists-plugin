@@ -460,8 +460,6 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                     return false;
                 }
 
-                playlist.Public = false;
-                logger.LogDebug("All-users playlist detected ({UserCount} users), setting Public=false", playlist.UserPlaylists.Count);
                 return true;
             }
 
@@ -508,13 +506,7 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                 return false;
             }
 
-            // Set Public = false for multi-user playlists (multi-user playlists are always private)
-            if (playlist.UserPlaylists.Count > 1)
-            {
-                playlist.Public = false;
-                logger.LogDebug("Multi-user playlist detected ({UserCount} users), setting Public=false", playlist.UserPlaylists.Count);
-            }
-
+            // A playlist for several users, or for all users, is stored private by the playlist store
             return true;
         }
 
@@ -788,9 +780,6 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
             // Remove old fields when using new UserPlaylists format (they will be set to null in JSON)
             playlist.UserId = null;
             playlist.JellyfinPlaylistId = null;
-
-            // Off unless the admin says otherwise
-            playlist.ListedUsersCanManage ??= false;
 
             var stopwatch = Stopwatch.StartNew();
             logger.LogDebug("CreateSmartPlaylist called for playlist: {PlaylistName}", playlist.Name);
@@ -1469,9 +1458,6 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                                 Status = StatusCodes.Status400BadRequest
                             });
                         }
-
-                        // A new playlist, stored with an explicit value as on create
-                        playlistDto.ListedUsersCanManage ??= false;
 
                         // Delete-first approach for atomicity: if any deletion fails, original state is preserved
                         var collectionService = GetCollectionService();

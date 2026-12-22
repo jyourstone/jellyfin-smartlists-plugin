@@ -165,21 +165,18 @@
         const userIds = SmartLists.getSelectedUserIds(page);
         const allUsers = SmartLists.isAllUsersSelected(page);
 
-        // Hidden with an inline style; shown by removing it (removeProperty) so no inline
-        // style persists across page navigations
+        // Hidden with an inline style; shown by clearing it (an empty value removes the inline
+        // declaration), so no inline style persists across page navigations
         function setShown(element, shown) {
             if (!element) return;
-            if (shown) {
-                element.style.removeProperty('display');
-            } else {
-                element.style.display = 'none';
-            }
+            element.style.display = shown ? '' : 'none';
         }
 
         // Public only for single-user playlists (all-user and multi-user playlists are always private)
         setShown(page.querySelector('#publicCheckboxContainer'), !allUsers && userIds.length <= 1);
         // Only a playlist for several named users can let them manage it from their user page
-        setShown(page.querySelector('#listedUsersCanManageContainer'), !allUsers && userIds.length > 1);
+        // (all users selected leaves no user ids)
+        setShown(page.querySelector('#listedUsersCanManageContainer'), userIds.length > 1);
         // The "Sharing" sub-heading in the Advanced fold holds only those two, so an
         // all-users playlist has nothing under it
         setShown(page.querySelector('#sharingSectionTitle'), !allUsers);

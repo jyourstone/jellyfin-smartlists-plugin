@@ -486,9 +486,9 @@
                 });
                 // Only set Public for single-user playlists (all-user and multi-user playlists are always private)
                 playlistDto.Public = (!allUsers && userIds.length === 1) ? isPublic : false;
-                const listedUsersCanManage = SmartLists.collectListedUsersCanManage(page, allUsers, userIds);
-                if (listedUsersCanManage !== undefined) {
-                    playlistDto.ListedUsersCanManage = listedUsersCanManage;
+                // Only for several named users, where the admin form shows it (left out, an edit keeps the stored value)
+                if (userIds.length > 1) {
+                    playlistDto.ListedUsersCanManage = SmartLists.getElementChecked(page, '#playlistListedUsersCanManage', false);
                 }
             }
 
@@ -788,22 +788,6 @@
         return playlist.ListedUsersCanManage === true;
     };
 
-    // What the user page lists, as the server decides it (UserSmartListController.IsUserInPlaylist):
-    // not all-users playlists, nor playlists for several users who may not manage them
-    SmartLists.isManagedOnUserPage = function (playlist) {
-        return !playlist.AllUsers && (!SmartLists.isSharedPlaylist(playlist) || SmartLists.listedUsersCanManage(playlist));
-    };
-
-    // The switch's value for the request, only while the admin form shows it (several users, not
-    // all users). Otherwise left out: the server keeps the stored value on edit, stores off on create.
-    SmartLists.collectListedUsersCanManage = function (page, allUsers, userIds) {
-        const checkbox = page.querySelector('#playlistListedUsersCanManage');
-        if (!checkbox || allUsers || userIds.length < 2) {
-            return undefined;
-        }
-        return checkbox.checked;
-    };
-
     // Shared by editPlaylist and clonePlaylist: stash the list's user selection
     // for the async loadUsers to apply, keeping All Users state authoritative
     SmartLists.stagePendingUserSelection = function (page, playlist, isCollection) {
@@ -1013,11 +997,23 @@
         // Only set public for playlists
         if (!isCollection) {
             SmartLists.setElementChecked(page, '#playlistIsPublic', playlist.Public || false);
+            // A playlist for several users is never public. The admin page hides the checkbox by the user
+            // selection; the user page has none, so it shows or hides it (and its heading) here, for every list
+            if (SmartLists.IS_USER_PAGE) {
+                const shared = SmartLists.isSharedPlaylist(playlist);
+                ['#sharingSectionTitle', '#publicCheckboxContainer'].forEach(function (selector) {
+                    const element = page.querySelector(selector);
+                    if (element) {
+                        element.style.display = shared ? 'none' : '';
+                    }
+                });
+            }
         }
-        // A saved list's value, as the server reads it; a template has none and leaves the switch as it is,
-        // like the users it goes with (the admin page only: the user page has no switch)
-        if (!isCollection && hasUserInfo) {
-            SmartLists.setElementChecked(page, '#playlistListedUsersCanManage', SmartLists.listedUsersCanManage(playlist));
+        // A saved list's value, as the server reads it, and unticked for a collection, so converting it to a
+        // playlist does not send the previous list's tick. A template has no users and leaves the switch as it
+        // is, like the users it goes with (the admin page only: the user page has no switch)
+        if (hasUserInfo) {
+            SmartLists.setElementChecked(page, '#playlistListedUsersCanManage', !isCollection && SmartLists.listedUsersCanManage(playlist));
         }
 
         SmartLists.setElementChecked(page, '#playlistIsEnabled', playlist.Enabled !== false); // Default to true for backward compatibility
@@ -2539,12 +2535,6 @@
             if (!Array.isArray(processedPlaylists)) {
                 console.warn('API returned non-array playlists data, converting to empty array');
                 processedPlaylists = [];
-            }
-
-            // On user pages, leave out playlists that affect other users unless the admin let
-            // their listed users manage them
-            if (SmartLists.IS_USER_PAGE) {
-                processedPlaylists = processedPlaylists.filter(SmartLists.isManagedOnUserPage);
             }
 
             // Store playlists data for filtering

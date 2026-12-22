@@ -138,6 +138,18 @@ public sealed class ControllerHarness : IDisposable
         return Playlists.SaveAsync(playlist);
     }
 
+    /// <summary>
+    /// Saves an enabled playlist for <paramref name="owner"/> and <paramref name="member"/>, as the admin page creates
+    /// one for several users, with <c>ListedUsersCanManage</c> as given: null is a playlist saved before the option
+    /// existed.
+    /// </summary>
+    public Task<SmartPlaylistDto> SeedSharedPlaylistAsync(User owner, User member, bool? listedUsersCanManage)
+        => SeedPlaylistAsync(owner, p =>
+        {
+            p.UserPlaylists = [Mapping(owner), Mapping(member)];
+            p.ListedUsersCanManage = listedUsersCanManage;
+        });
+
     /// <summary>Saves an enabled collection owned by <paramref name="owner"/>, without a Jellyfin id.</summary>
     public Task<SmartCollectionDto> SeedCollectionAsync(User owner, Action<SmartCollectionDto>? configure = null)
     {
