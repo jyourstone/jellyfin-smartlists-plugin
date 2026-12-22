@@ -26,6 +26,7 @@ itself (`v10.10.10.0-rc3`), which is the scheme used before the number moved int
 - "Refresh all" on the user page also queued disabled lists. It now skips them, and its message says how many lists were queued and how many were skipped.
 - The media type filter on Manage Lists was missing Album (Music), Collection and Playlist, so lists of those types could not be filtered for.
 - A rule on Actor Roles showed as "ActorRoles" on list cards. It now reads "People (Actor Roles)".
+- An edit from the user page could change who a list was recorded as created by. It now keeps the stored creator.
 - SVG files are no longer accepted as cover images, since an SVG can carry a script that runs when its image link is opened. Covers already stored as SVG still display.
 - The Status page showed a refresh's message without escaping quotation marks, so text in it (a list name, for example) could alter the page's markup. The message is now escaped.
 - A warning raised while a list was refreshed (why an external list could not be fetched, for example) stayed behind when that refresh failed, and showed up on the next list that refreshed successfully. It now stays with the list it belongs to, and a refresh that fails shows the reason in its message.

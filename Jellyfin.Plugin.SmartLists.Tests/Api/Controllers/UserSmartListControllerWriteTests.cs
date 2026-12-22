@@ -275,6 +275,32 @@ public sealed class UserSmartListControllerWriteTests : IDisposable
 
     // ----- Helpers -----
 
+    /// <summary>Who created a list is not the user page's to change: every kind of edit keeps the stored creator.</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task AnEdit_KeepsWhoCreatedTheList_WhateverTheBodySays(bool storedIsCollection, bool sentIsCollection)
+    {
+        var creator = _h.AddUser("creator");
+        var caller = _h.AddUser("caller", canManageCollections: true);
+        var createdBy = creator.Id.ToString("N");
+        SmartListDto list = storedIsCollection
+            ? await _h.SeedCollectionAsync(caller, c => c.CreatedByUserId = createdBy)
+            : await _h.SeedPlaylistAsync(caller, p => p.CreatedByUserId = createdBy);
+        SmartListDto body = sentIsCollection
+            ? new SmartCollectionDto { Id = list.Id, Name = "Edited", MediaTypes = [MediaTypes.Movie], CreatedByUserId = caller.Id.ToString("N") }
+            : new SmartPlaylistDto { Id = list.Id, Name = "Edited", MediaTypes = [MediaTypes.Movie], CreatedByUserId = caller.Id.ToString("N") };
+
+        Assert.IsType<OkObjectResult>((await _h.UserController(caller).UpdateSmartList(list.Id!, body)).Result);
+
+        SmartListDto? stored = sentIsCollection
+            ? await _h.Collections.GetByIdAsync(Guid.Parse(list.Id!))
+            : await _h.Playlists.GetByIdAsync(Guid.Parse(list.Id!));
+        Assert.Equal(createdBy, stored!.CreatedByUserId);
+    }
+
     private static UserSmartListController.SimpleRule Rule(string field, string op, string? value)
         => new() { Field = field, Operator = op, Value = value };
 }

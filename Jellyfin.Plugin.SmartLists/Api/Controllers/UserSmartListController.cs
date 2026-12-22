@@ -1214,11 +1214,8 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                         playlistDto.CustomImages = new Dictionary<string, string>(existingPlaylist.CustomImages);
                     }
 
-                    // Preserve creator information if not already set
-                    if (string.IsNullOrEmpty(playlistDto.CreatedByUserId) && !string.IsNullOrEmpty(existingPlaylist.CreatedByUserId))
-                    {
-                        playlistDto.CreatedByUserId = existingPlaylist.CreatedByUserId;
-                    }
+                    // Who created it stays as stored: an edit from the user page cannot name another creator
+                    playlistDto.CreatedByUserId = existingPlaylist.CreatedByUserId;
 
                     // Validate the updated playlist
                     var validationResult = ValidateSmartList(playlistDto);
@@ -1319,11 +1316,8 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                         collectionDto.DateCreated = existingCollection.DateCreated;
                     }
                     
-                    // Preserve creator information if not already set
-                    if (string.IsNullOrEmpty(collectionDto.CreatedByUserId) && !string.IsNullOrEmpty(existingCollection.CreatedByUserId))
-                    {
-                        collectionDto.CreatedByUserId = existingCollection.CreatedByUserId;
-                    }
+                    // Who created it stays as stored: an edit from the user page cannot name another creator
+                    collectionDto.CreatedByUserId = existingCollection.CreatedByUserId;
 
                     // Preserve existing CustomImages from the stored collection
                     // (images are managed separately via upload/delete endpoints)
@@ -1658,11 +1652,8 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                 collectionDto.CustomImages = new Dictionary<string, string>(existingPlaylist.CustomImages);
             }
 
-            // Preserve creator information
-            if (string.IsNullOrEmpty(collectionDto.CreatedByUserId) && !string.IsNullOrEmpty(existingPlaylist.CreatedByUserId))
-            {
-                collectionDto.CreatedByUserId = existingPlaylist.CreatedByUserId;
-            }
+            // Who created it stays as stored: an edit from the user page cannot name another creator
+            collectionDto.CreatedByUserId = existingPlaylist.CreatedByUserId;
 
             // Validate the collection
             var conversionValidationResult = ValidateSmartList(collectionDto);
@@ -1794,11 +1785,8 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                 playlistDto.CustomImages = new Dictionary<string, string>(existingCollection.CustomImages);
             }
 
-            // Preserve creator information
-            if (string.IsNullOrEmpty(playlistDto.CreatedByUserId) && !string.IsNullOrEmpty(existingCollection.CreatedByUserId))
-            {
-                playlistDto.CreatedByUserId = existingCollection.CreatedByUserId;
-            }
+            // Who created it stays as stored: an edit from the user page cannot name another creator
+            playlistDto.CreatedByUserId = existingCollection.CreatedByUserId;
 
             // Validate the playlist
             var playlistConversionValidationResult = ValidateSmartList(playlistDto);
