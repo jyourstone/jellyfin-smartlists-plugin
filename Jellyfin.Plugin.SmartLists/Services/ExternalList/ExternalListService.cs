@@ -80,6 +80,13 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                     if (existing.IsComplete || (maxItems > 0 && existing.TotalItems >= maxItems))
                     {
                         _logger.LogDebug("External list already cached: {Url} (complete: {IsComplete}, items: {Count})", url, existing.IsComplete, existing.TotalItems);
+
+                        // Failed for an earlier list in this drain: the list refreshed now is told why as well
+                        if (cache.FailedExternalLists.TryGetValue(url, out var failure))
+                        {
+                            cache.Warnings.Add(failure);
+                        }
+
                         continue;
                     }
 
@@ -95,7 +102,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                     _logger.LogWarning("{Warning}", msg);
                     cache.Warnings.Add(msg);
                     cache.ExternalListData[url] = new ExternalListResult();
-                    cache.FailedExternalLists[url] = 0;
+                    cache.FailedExternalLists[url] = msg;
                     continue;
                 }
 
@@ -119,7 +126,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                     _logger.LogWarning(ex, "Failed to fetch external list: {Url}. Lists using it are left unchanged this refresh.", url);
                     cache.Warnings.Add(msg);
                     cache.ExternalListData[url] = new ExternalListResult();
-                    cache.FailedExternalLists[url] = 0;
+                    cache.FailedExternalLists[url] = msg;
                 }
             }
 

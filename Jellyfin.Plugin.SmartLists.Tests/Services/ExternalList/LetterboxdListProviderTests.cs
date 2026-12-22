@@ -8,9 +8,10 @@ namespace Jellyfin.Plugin.SmartLists.Tests.Services.ExternalList;
 /// <summary>
 /// Letterboxd lists are scraped from HTML: list pages give film slugs, then each film page gives its TMDB id.
 /// The page markup here is hand-written from the provider's own patterns (data-target-link="/film/{slug}/",
-/// class="next" href="...", data-tmdb-id="..."); none is a captured Letterboxd page.
+/// class="next" href="...", data-tmdb-id="..."); none is a captured Letterboxd page. The film page's body tag
+/// has the attributes of a real one (data-type="film", then data-tmdb-type and data-tmdb-id when the film has one).
 ///
-/// The provider pauses 350 ms before each film page request; every fetch here sets that pause to zero.
+/// The provider pauses 350 ms before each film page request; every fetch here replaces that pause.
 ///
 /// Resolved film slugs are cached for the whole process (a static cache), so each test uses slugs no other
 /// test uses.
@@ -18,13 +19,13 @@ namespace Jellyfin.Plugin.SmartLists.Tests.Services.ExternalList;
 public class LetterboxdListProviderTests
 {
     private static LetterboxdListProvider Provider(StubHttp api)
-        => new(api, NullLogger<LetterboxdListProvider>.Instance) { FilmRequestDelay = TimeSpan.Zero };
+        => new(api, NullLogger<LetterboxdListProvider>.Instance) { FilmRequestPause = _ => Task.CompletedTask };
 
     private static Task<ExternalListResult> Fetch(StubHttp api, string url)
         => Provider(api).FetchListAsync(url, CancellationToken.None);
 
     private static string FilmPage(string? tmdbId)
-        => "<html><body class=\"film\"" + (tmdbId == null ? string.Empty : " data-tmdb-id=\"" + tmdbId + "\" data-tmdb-type=\"movie\"") + "></body></html>";
+        => "<html><body class=\"film\" data-type=\"film\"" + (tmdbId == null ? string.Empty : " data-tmdb-type=\"movie\" data-tmdb-id=\"" + tmdbId + "\"") + "></body></html>";
 
     private static string ListPage(string? nextHref, params string[] slugs)
         => "<html><body><ul class=\"poster-list\">"
@@ -146,6 +147,49 @@ public class LetterboxdListProviderTests
         await Assert.ThrowsAsync<HttpRequestException>(() => Fetch(api, "https://letterboxd.com/dave/list/blocked/"));
 
         Assert.Contains("/film/blocked-b/", api.Paths);
+    }
+
+    // A page that is not a film page (a bot-challenge page answered with 200) is a failed fetch too: read as
+    // "this film has no TMDB id", every film behind the challenge would drop out of the list.
+    [Fact]
+    public async Task FetchList_FilmPageThatIsNotAFilmPage_Throws()
+    {
+        var api = new StubHttp(new()
+        {
+            ["/dave/list/challenged/"] = (HttpStatusCode.OK, ListPage(null, "challenged-a", "challenged-b")),
+            ["/film/challenged-a/"] = (HttpStatusCode.OK, FilmPage("238")),
+            ["/film/challenged-b/"] = (HttpStatusCode.OK, ChallengePage),
+        });
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => Fetch(api, "https://letterboxd.com/dave/list/challenged/"));
+    }
+
+    // A film request still in its pause when another film page fails is never sent: after a failure (a rate
+    // limit, a bot challenge) more requests only make it worse.
+    [Fact]
+    public async Task FetchList_FilmRequestPausingWhenAnotherFails_IsNotSent()
+    {
+        var api = new StubHttp(new()
+        {
+            ["/dave/list/pausing/"] = (HttpStatusCode.OK, ListPage(null, "pausing-a", "pausing-b")),
+            ["/film/pausing-a/"] = (HttpStatusCode.OK, FilmPage("238")),
+            ["/film/pausing-b/"] = (HttpStatusCode.ServiceUnavailable, string.Empty),
+        });
+        // The first film request stays in its pause until released; the second is sent at once and fails
+        var firstPause = new TaskCompletionSource();
+        var pauses = 0;
+        var provider = new LetterboxdListProvider(api, NullLogger<LetterboxdListProvider>.Instance)
+        {
+            FilmRequestPause = _ => Interlocked.Increment(ref pauses) == 1 ? firstPause.Task : Task.CompletedTask,
+        };
+
+        var fetch = provider.FetchListAsync("https://letterboxd.com/dave/list/pausing/", CancellationToken.None);
+        // The fake answers at once, so the second film has failed by the time the call comes back
+        Assert.Contains("/film/pausing-b/", api.Paths);
+        firstPause.SetResult();
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => fetch);
+        Assert.DoesNotContain("/film/pausing-a/", api.Paths);
     }
 
     // The films resolved before the failure stay cached, so the next fetch asks only for the rest.

@@ -39,11 +39,16 @@ public class ExternalListFetchFailureTests
         var cache = new RefreshQueueService.RefreshCache();
 
         Assert.Equal([Failing], await service.PreFetchListsAsync([Failing, Working], cache, CancellationToken.None));
+        var reason = Assert.Single(cache.Warnings);
+        Assert.Contains("Name or service not known", reason);
+        cache.Warnings.Clear(); // as the queue does when the first list's refresh ends
 
-        // A second list using the same URL (any case) in the same drain: still failed, without fetching again
+        // A second list using the same URL (any case) in the same drain: still failed, without fetching again,
+        // and told why as well
         var sameUrl = Failing.ToUpperInvariant();
         Assert.Equal([sameUrl], await service.PreFetchListsAsync([sameUrl], cache, CancellationToken.None));
         Assert.Equal(2, provider.Calls);
+        Assert.Equal([reason], cache.Warnings);
 
         Assert.Empty(await service.PreFetchListsAsync([Working], cache, CancellationToken.None));
     }
@@ -98,7 +103,7 @@ public class ExternalListFetchFailureTests
         Assert.Equal(0, provider.Calls);
     }
 
-    // A URL no provider recognises is a failed list too, reported for the whole drain with one warning.
+    // A URL no provider recognises is a failed list too, reported with its reason to every list in the drain.
     [Fact]
     public async Task UnsupportedUrl_IsReportedAsFailed()
     {
@@ -108,8 +113,10 @@ public class ExternalListFetchFailureTests
         var cache = new RefreshQueueService.RefreshCache();
 
         Assert.Equal([unsupported], await service.PreFetchListsAsync([unsupported], cache, CancellationToken.None));
-        Assert.Equal([unsupported], await service.PreFetchListsAsync([unsupported], cache, CancellationToken.None));
+        Assert.Contains("No external list provider found", Assert.Single(cache.Warnings), StringComparison.Ordinal);
+        cache.Warnings.Clear(); // as the queue does when a list's refresh ends
 
+        Assert.Equal([unsupported], await service.PreFetchListsAsync([unsupported], cache, CancellationToken.None));
         Assert.Contains("No external list provider found", Assert.Single(cache.Warnings), StringComparison.Ordinal);
         Assert.Equal(0, provider.Calls);
     }

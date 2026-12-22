@@ -116,6 +116,29 @@ public sealed class RefreshQueueProcessingTests : IDisposable
         Assert.Equal(before, _h.FolderSnapshot(collection.Id!));
     }
 
+    // ----- Warnings belong to the operation that raised them -----
+
+    [Fact]
+    public async Task FailedOperation_ReportsItsWarnings_AndLeavesNoneForTheNextList()
+    {
+        // A playlist without users fails at the queue's own user check
+        var failing = await _h.Playlists.SaveAsync(new SmartPlaylistDto { Id = Guid.NewGuid().ToString("D"), Name = "No users", MediaTypes = [MediaTypes.Movie] });
+        // Deleted after it was queued: skipped, which counts as done
+        var deleted = await _h.SeedPlaylistAsync(_h.AddUser("owner"));
+        var next = Queued(deleted, RefreshOperationType.Refresh);
+        await DeleteAsync(deleted);
+        // What an external list that could not be fetched leaves in a refresh cache while its list is processed
+        _h.Queue.GetOrCreateRefreshCacheForUser(Guid.NewGuid()).Warnings.Add("Failed to fetch external list https://example.com/list");
+
+        var failed = await ProcessAsync(Queued(failing, RefreshOperationType.Refresh));
+        var after = await ProcessAsync(next);
+
+        Assert.False(failed.Success);
+        Assert.Equal("Invalid user ID for playlist No users; Failed to fetch external list https://example.com/list", failed.ErrorMessage);
+        Assert.True(after.Success, after.ErrorMessage);
+        Assert.Null(after.ErrorMessage);
+    }
+
     // ----- Config unreadable when it is processed -----
 
     [Fact]

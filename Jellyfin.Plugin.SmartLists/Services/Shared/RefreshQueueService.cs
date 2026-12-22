@@ -377,20 +377,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
                 stopwatch.Stop();
                 var elapsedTime = stopwatch.Elapsed;
 
-                // Collect any warnings from refresh caches (e.g., external list issues)
-                var warnings = _refreshCaches.Values
-                    .SelectMany(c => c.Warnings)
-                    .Distinct()
-                    .ToList();
-                var warningMessage = warnings.Count > 0 ? string.Join("; ", warnings) : null;
-
-                // Clear warnings after collecting to prevent stale messages leaking into subsequent operations
-                foreach (var cache in _refreshCaches.Values)
-                {
-                    cache.Warnings.Clear();
-                }
-
-                _refreshStatusService.CompleteOperation(listId, true, elapsedTime, warningMessage);
+                _refreshStatusService.CompleteOperation(listId, true, elapsedTime, CollectWarnings());
 
                 _logger.LogInformation("Completed {OperationType} operation for list {ListId} ({ListName}) in {ElapsedMs}ms",
                     item.OperationType, item.ListId, item.ListName, elapsedTime.TotalMilliseconds);
@@ -409,7 +396,9 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
                 stopwatch.Stop();
                 if (operationStarted)
                 {
-                    _refreshStatusService.CompleteOperation(listId, false, stopwatch.Elapsed, ex.Message);
+                    // The warnings often say why: which external list could not be fetched, and the reason
+                    var warnings = CollectWarnings();
+                    _refreshStatusService.CompleteOperation(listId, false, stopwatch.Elapsed, warnings == null ? ex.Message : ex.Message + "; " + warnings);
                 }
                 _logger.LogError(ex, "Error processing {OperationType} operation for list {ListId} ({ListName})",
                     item.OperationType, item.ListId, item.ListName);
@@ -422,6 +411,9 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
                 // stay invisible across an entire batch. Rebuilding costs one walk per container.
                 foreach (var cache in _refreshCaches.Values)
                 {
+                    // Warnings belong to the operation that raised them, whatever its outcome: left behind,
+                    // the next list to succeed would report them as its own
+                    cache.Warnings.Clear();
                     cache.AncestorValuesById.Clear();
                     cache.AncestorItemsById.Clear();
                     cache.AlbumArtists.Clear();
@@ -908,9 +900,22 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
         }
 
         /// <summary>
+        /// The warnings the refresh caches hold for the current operation (external list issues, say), joined,
+        /// or null when there are none.
+        /// </summary>
+        private string? CollectWarnings()
+        {
+            var warnings = _refreshCaches.Values
+                .SelectMany(c => c.Warnings)
+                .Distinct()
+                .ToList();
+            return warnings.Count > 0 ? string.Join("; ", warnings) : null;
+        }
+
+        /// <summary>
         /// Gets or creates a RefreshCache for the specified user
         /// </summary>
-        private RefreshCache GetOrCreateRefreshCacheForUser(Guid userId)
+        internal RefreshCache GetOrCreateRefreshCacheForUser(Guid userId)
         {
             return _refreshCaches.GetOrAdd(userId, _ => new RefreshCache { LibraryManager = _libraryManager });
         }
@@ -1296,8 +1301,8 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
             // External list caches - pre-fetched list data and per-item membership
             // Maps external list URL → fetched provider ID sets (populated by ExternalListService before filtering)
             public ConcurrentDictionary<string, ExternalListResult> ExternalListData { get; } = new(StringComparer.OrdinalIgnoreCase);
-            // External list URLs whose fetch failed in this drain (ExternalListData holds an empty result for them)
-            public ConcurrentDictionary<string, byte> FailedExternalLists { get; } = new(StringComparer.OrdinalIgnoreCase);
+            // External list URLs whose fetch failed in this drain, each with why (ExternalListData holds an empty result for them)
+            public ConcurrentDictionary<string, string> FailedExternalLists { get; } = new(StringComparer.OrdinalIgnoreCase);
             // Maps ItemId → list of external list URLs this item appears in (per-item cache)
             public ConcurrentDictionary<Guid, List<string>> ItemExternalLists { get; } = new();
             // Maps ItemId → best (lowest) position across the active external lists (for External List Order sorting)
