@@ -1258,7 +1258,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
         /// <summary>
         /// Normalizes a UserId string to "N" format (no dashes) for consistent comparison.
         /// </summary>
-        private static string NormalizeUserIdForComparison(string userId)
+        internal static string NormalizeUserIdForComparison(string userId)
         {
             if (string.IsNullOrEmpty(userId))
                 return userId;
@@ -1278,7 +1278,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
         /// <param name="changeType">The type of change that occurred</param>
         /// <param name="triggeringUserId">The user ID if this is a user data change, null for library changes</param>
         /// <returns>True if the playlist should be refreshed</returns>
-        private static bool ShouldPlaylistRefreshForChangeType(SmartPlaylistDto playlist, LibraryChangeType changeType, Guid? triggeringUserId)
+        internal static bool ShouldPlaylistRefreshForChangeType(SmartPlaylistDto playlist, LibraryChangeType changeType, Guid? triggeringUserId)
         {
             return changeType switch
             {
@@ -1361,7 +1361,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
 
         private static string GetMediaTypeFromItem(BaseItem item) => GetMediaTypeForItem(item);
 
-        private static bool IsItemRelevantToPlaylist(BaseItem item, SmartPlaylistDto playlist)
+        internal static bool IsItemRelevantToPlaylist(BaseItem item, SmartPlaylistDto playlist)
         {
             // If no media types specified, assume all types are relevant
             if (playlist.MediaTypes == null || !playlist.MediaTypes.Any())
@@ -1374,7 +1374,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
                 playlist.Bumpers?.MediaTypes?.Contains(itemMediaType) == true;
         }
 
-        private static bool ShouldCollectionRefreshForChangeType(SmartCollectionDto collection, LibraryChangeType changeType)
+        internal static bool ShouldCollectionRefreshForChangeType(SmartCollectionDto collection, LibraryChangeType changeType)
         {
             return changeType switch
             {
@@ -1434,7 +1434,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
             return filteredCollections;
         }
 
-        private static bool IsItemRelevantToCollection(BaseItem item, SmartCollectionDto collection)
+        internal static bool IsItemRelevantToCollection(BaseItem item, SmartCollectionDto collection)
         {
             // If no media types specified, assume all types are relevant
             if (collection.MediaTypes == null || !collection.MediaTypes.Any())
@@ -1445,7 +1445,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
             return collection.MediaTypes.Contains(itemMediaType);
         }
 
-        private static string GetMediaTypeForItem(BaseItem item)
+        internal static string GetMediaTypeForItem(BaseItem item)
         {
             // First try direct type matching for common types with concrete classes
             var directMatch = item switch
@@ -1680,7 +1680,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
 
 
         // Helper method to calculate next 15-minute boundary
-        private static DateTime CalculateNextQuarterHour(DateTime now)
+        internal static DateTime CalculateNextQuarterHour(DateTime now)
         {
             // Calculate the next 15-minute boundary (0, 15, 30, 45)
             var currentMinute = now.Minute;
@@ -1827,7 +1827,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
         /// <param name="targetTime">Target time to check against</param>
         /// <param name="bufferSeconds">Buffer in seconds (default 120 = 2 minutes)</param>
         /// <returns>True if within buffer, false otherwise</returns>
-        private static bool IsWithinTimeBuffer(DateTime now, DateTime targetTime, int bufferSeconds = 120)
+        internal static bool IsWithinTimeBuffer(DateTime now, DateTime targetTime, int bufferSeconds = 120)
         {
             var timeDifference = Math.Abs((now - targetTime).TotalSeconds);
             return timeDifference <= bufferSeconds;
@@ -1840,7 +1840,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
         /// <param name="intervalMinutes">Interval in minutes (e.g., 15 for 15-minute intervals)</param>
         /// <param name="bufferSeconds">Buffer in seconds (default 120 = 2 minutes)</param>
         /// <returns>True if within buffer of any interval boundary</returns>
-        private static bool IsWithinIntervalBuffer(DateTime now, int intervalMinutes, int bufferSeconds = 120)
+        internal static bool IsWithinIntervalBuffer(DateTime now, int intervalMinutes, int bufferSeconds = 120)
         {
             if (intervalMinutes <= 0)
             {

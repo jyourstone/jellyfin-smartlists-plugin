@@ -193,6 +193,25 @@ public sealed class ControllerHarness : IDisposable
             : "(no folder)";
     }
 
+    /// <summary>The list folder's files other than its config, with their content.</summary>
+    public string[] ImageFiles(string listId)
+        => [.. FolderSnapshot(listId).Split('\n').Where(line => !line.StartsWith("config.json=", StringComparison.Ordinal))];
+
+    /// <summary>The stored playlist with this id; throws when there is none.</summary>
+    public async Task<SmartPlaylistDto> StoredPlaylistAsync(string id)
+        => await Playlists.GetByIdAsync(Guid.Parse(id)) ?? throw new InvalidOperationException($"No playlist {id} is stored");
+
+    /// <summary>A playlist mapping for <paramref name="user"/>, its user id in "N" format.</summary>
+    public static SmartPlaylistDto.UserPlaylistMapping Mapping(User user, string? jellyfinPlaylistId = null)
+        => new() { UserId = user.Id.ToString("N"), JellyfinPlaylistId = jellyfinPlaylistId };
+
+    /// <summary>The user id of each of the playlist's mappings, in stored order.</summary>
+    public static string?[] UserIds(SmartPlaylistDto playlist) => [.. playlist.UserPlaylists!.Select(m => m.UserId)];
+
+    /// <summary>Each of the playlist's mappings as (user id, Jellyfin playlist id), in stored order.</summary>
+    public static (string?, string?)[] Mappings(SmartPlaylistDto playlist)
+        => [.. playlist.UserPlaylists!.Select(m => (m.UserId, m.JellyfinPlaylistId))];
+
     /// <summary>The refreshes waiting in the queue, oldest first. The processor is stopped, so none are taken.</summary>
     public IReadOnlyList<RefreshQueueItem> QueuedRefreshes()
         => [.. (ConcurrentQueue<RefreshQueueItem>)PrivateField(Queue, "_queue")];

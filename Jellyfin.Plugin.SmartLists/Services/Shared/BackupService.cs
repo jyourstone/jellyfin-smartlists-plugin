@@ -512,7 +512,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
             return true;
         }
 
-        private static bool IsWindowsStylePath(string path)
+        internal static bool IsWindowsStylePath(string path)
         {
             return path.Length >= 3 &&
                    char.IsLetter(path[0]) &&
@@ -520,7 +520,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
                    (path[2] == '\\' || path[2] == '/');
         }
 
-        private static bool IsUnixStyleAbsolutePath(string path)
+        internal static bool IsUnixStyleAbsolutePath(string path)
         {
             return path.Length >= 1 && path[0] == '/';
         }

@@ -1,4 +1,6 @@
+using System.Net;
 using Jellyfin.Plugin.SmartLists.Services.ExternalList;
+using Jellyfin.Plugin.SmartLists.Tests.Support;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Jellyfin.Plugin.SmartLists.Tests.Services.ExternalList;
@@ -76,5 +78,53 @@ public class ScrobListProviderTests
     public void ParseListId_ExtractsIdFromSupportedPathForms(string url, int? expected)
     {
         Assert.Equal(expected, ScrobListProvider.ParseListId(url));
+    }
+
+    // ---------------------------------------------------------------------------------
+    // The fetch reads the server URL and API key from Plugin.Instance, which is null in tests, so
+    // only its refusal without them is reachable here; the helpers it reports through are tested directly.
+    // ---------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task FetchList_WithoutConfiguredServer_ThrowsBeforeAnyRequest()
+    {
+        var api = StubHttp.Answering(_ => null);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => new ScrobListProvider(api, NullLogger<ScrobListProvider>.Instance).FetchListAsync("https://scrob.example.com/list/12", CancellationToken.None));
+
+        Assert.Contains("server URL", ex.Message, StringComparison.Ordinal);
+        Assert.Empty(api.Requests);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized, "rejected the API key")]
+    [InlineData(HttpStatusCode.Forbidden, "denied access to list 12")]          // also a wrong key: Scrob treats it as anonymous
+    [InlineData(HttpStatusCode.NotFound, "list 12 was not found")]
+    [InlineData(HttpStatusCode.MultipleChoices, "redirects elsewhere (300)")]   // lower bound of the redirect range
+    [InlineData(HttpStatusCode.MovedPermanently, "redirects elsewhere (301)")]
+    [InlineData(HttpStatusCode.TemporaryRedirect, "redirects elsewhere (307)")]
+    [InlineData((HttpStatusCode)399, "redirects elsewhere (399)")]               // upper bound
+    [InlineData(HttpStatusCode.BadRequest, "Scrob API returned BadRequest for list 12.")]
+    [InlineData(HttpStatusCode.InternalServerError, "Scrob API returned InternalServerError for list 12.")]
+    public void DescribeFailure_NamesWhatToFix(HttpStatusCode status, string expected)
+    {
+        Assert.Contains(expected, ScrobListProvider.DescribeFailure(status, 12), StringComparison.Ordinal);
+    }
+
+    // Scrob calls shows "series"; anything else it can hold (people, or a "tv"/"show" spelling it does not
+    // use) is Unknown, which the fetch skips rather than storing as a cross-kind id.
+    [Theory]
+    [InlineData("movie", ExternalListItemKind.Movie)]
+    [InlineData(" Series ", ExternalListItemKind.Show)]
+    [InlineData("EPISODE", ExternalListItemKind.Episode)]
+    [InlineData("tv", ExternalListItemKind.Unknown)]
+    [InlineData("show", ExternalListItemKind.Unknown)]
+    [InlineData("person", ExternalListItemKind.Unknown)]
+    [InlineData("", ExternalListItemKind.Unknown)]
+    [InlineData(null, ExternalListItemKind.Unknown)]
+    public void GetItemKind_MapsScrobMediaTypes(string? mediaType, ExternalListItemKind expected)
+    {
+        Assert.Equal(expected, ScrobListProvider.GetItemKind(mediaType));
     }
 }

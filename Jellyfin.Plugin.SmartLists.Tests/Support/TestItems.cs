@@ -3,9 +3,14 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using Jellyfin.Data.Enums;
 using Jellyfin.Database.Implementations.Entities;
+using Jellyfin.Plugin.SmartLists.Core;
+using Jellyfin.Plugin.SmartLists.Core.Models;
+using Jellyfin.Plugin.SmartLists.Core.Orders;
+using Jellyfin.Plugin.SmartLists.Core.QueryEngine;
 using Jellyfin.Plugin.SmartLists.Services.Shared;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Audio;
+using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.LiveTv;
@@ -93,6 +98,22 @@ public class TestLibraryManager : DispatchProxy
     internal static readonly ConcurrentDictionary<Guid, List<Guid>> LocalAlternateVersionIds = new();
     internal static readonly ConcurrentDictionary<Guid, List<Video>> LinkedAlternateVersions = new();
 
+    /// <summary>
+    /// Answers the bulk <c>GetItemList</c> that <c>Folder.GetLinkedChildren()</c> issues (<c>ItemIds</c> set,
+    /// no <c>ParentId</c>) - how a BoxSet's children resolve on the reflection path SmartList's
+    /// nested-collection walk takes. Answered only when EVERY requested id is registered here, so no
+    /// other query changes behaviour.
+    /// </summary>
+    internal static readonly ConcurrentDictionary<Guid, BaseItem> LinkedItems = new();
+
+    /// <summary>
+    /// An item's cast and crew, keyed by item id, for <c>GetPeople(InternalPeopleQuery)</c> - the call
+    /// people extraction and Similar To make. An item without an entry has no people. Lives here rather
+    /// than in a separate library manager because OperandFactory caches the GetPeople MethodInfo from the
+    /// FIRST library manager type it sees, process-wide: every test that extracts people must use this one.
+    /// </summary>
+    internal static readonly ConcurrentDictionary<Guid, List<PersonInfo>> People = new();
+
     /// <summary>Total <c>GetItemById</c> calls recorded for the given ids.</summary>
     internal static int CallsFor(params Guid[] ids)
         => ids.Sum(id => GetItemByIdCalls.TryGetValue(id, out var count) ? count : 0);
@@ -118,6 +139,12 @@ public class TestLibraryManager : DispatchProxy
         if (targetMethod?.Name == "GetItemList" && args is { Length: 1 } && args[0] is InternalItemsQuery { IncludeItemTypes: [BaseItemKind.MusicArtist] })
         {
             return Artists.Values.ToList();
+        }
+
+        if (targetMethod?.Name == "GetItemList" && args is { Length: 1 } && args[0] is InternalItemsQuery { ItemIds.Length: > 0 } linkedQuery
+            && linkedQuery.ParentId == Guid.Empty && linkedQuery.ItemIds.All(LinkedItems.ContainsKey))
+        {
+            return linkedQuery.ItemIds.Select(itemId => LinkedItems[itemId]).ToList();
         }
 
         if (targetMethod?.Name == "GetItemList" && args is { Length: 1 } && args[0] is InternalItemsQuery query && query.ParentId != Guid.Empty)
@@ -151,6 +178,11 @@ public class TestLibraryManager : DispatchProxy
         if (targetMethod?.Name == "GetLinkedAlternateVersions" && args is { Length: 1 } && args[0] is Video linkedOf)
         {
             return LinkedAlternateVersions.TryGetValue(linkedOf.Id, out var linked) ? linked : new List<Video>();
+        }
+
+        if (targetMethod?.Name == "GetPeople" && args is { Length: 1 } && args[0] is InternalPeopleQuery peopleQuery)
+        {
+            return People.TryGetValue(peopleQuery.ItemId, out var people) ? people : new List<PersonInfo>();
         }
 
         throw new NotSupportedException(
@@ -325,6 +357,24 @@ public static class TestItems
     }
 
     /// <summary>
+    /// A series with numbered episodes, registered under its id so the episodes are its children. A null
+    /// season or episode number leaves that number unset on the episode.
+    /// </summary>
+    public static (Series Show, Episode[] Episodes) SeriesWith(params (int? Season, int? Episode)[] numbers)
+    {
+        var show = Show("Series " + Guid.NewGuid().ToString("N"));
+        var episodes = numbers.Select(n =>
+        {
+            var episode = Ep(show.Name, n.Season ?? 0, n.Episode ?? 0, show: show);
+            episode.ParentIndexNumber = n.Season;
+            episode.IndexNumber = n.Episode;
+            return episode;
+        }).ToArray();
+        TestLibraryManager.ItemListByParentId[show.Id] = [.. episodes];
+        return (show, episodes);
+    }
+
+    /// <summary>
     /// A Season - a container whose recency is aggregated over cached children rather than read
     /// from its own user-data row.
     /// </summary>
@@ -379,6 +429,14 @@ public static class TestItems
         return album;
     }
 
+    /// <summary>A BoxSet (collection) with its SortName set. Returned unregistered.</summary>
+    public static BoxSet Box(string name)
+    {
+        var box = new BoxSet { Id = Guid.NewGuid(), Name = name };
+        box.SortName = name;
+        return box;
+    }
+
     /// <summary>An Audio track. Disc is ParentIndexNumber, track is IndexNumber.</summary>
     public static Audio Track(string album, int disc, int track, string? name = null, string? artist = null)
     {
@@ -421,6 +479,52 @@ public static class TestItems
     }
 
     public static string[] Names(IEnumerable<BaseItem> items) => items.Select(i => i.Name).ToArray();
+
+    /// <summary>
+    /// Sorts through both paths - OrderBy (single sort) and GetSortKey through ApplySortingCore (multi
+    /// sort) - asserts they agree, and returns the names. A null cache reaches OrderBy as null.
+    /// </summary>
+    public static string[] SortBothWays(Order order, RefreshQueueService.RefreshCache? cache, params BaseItem[] items)
+    {
+        var single = Names(order.OrderBy(items, User, null, null, cache));
+        var multi = Names(SmartList.ApplySortingCore([.. items], [order], User, null, null, cache ?? new RefreshQueueService.RefreshCache()));
+
+        Assert.Equal(single, multi);
+        return single;
+    }
+
+    /// <summary><see cref="SortBothWays(Order, RefreshQueueService.RefreshCache?, BaseItem[])"/> with a fresh cache.</summary>
+    public static string[] SortBothWays(Order order, params BaseItem[] items)
+        => SortBothWays(order, new RefreshQueueService.RefreshCache(), items);
+
+    /// <summary>Runs <paramref name="pool"/> through the list's real filter for <see cref="User"/>.</summary>
+    public static Guid[] Filter(SmartList list, RefreshQueueService.RefreshCache cache, params BaseItem[] pool)
+        => [.. list.FilterPlaylistItems(pool, BaseItem.LibraryManager, User, cache)];
+
+    /// <summary><see cref="Filter(SmartList, RefreshQueueService.RefreshCache, BaseItem[])"/> with a fresh cache.</summary>
+    public static Guid[] Filter(SmartList list, params BaseItem[] pool)
+        => Filter(list, new RefreshQueueService.RefreshCache(), pool);
+
+    /// <summary>
+    /// Filters <paramref name="pool"/> for <see cref="User"/> through a list of the given media types with
+    /// <paramref name="rule"/> as its only rule, the way a refresh does.
+    /// </summary>
+    public static Guid[] FilterByRule(Expression rule, string[] mediaTypes, BaseItem[] pool, IUserDataManager? userData = null, IUserManager? users = null)
+    {
+        var list = new SmartList(new SmartPlaylistDto
+        {
+            Id = Guid.NewGuid().ToString(),
+            Name = "One rule",
+            MediaTypes = [.. mediaTypes],
+            ExpressionSets = [new() { Expressions = [rule] }],
+        });
+        if (users != null)
+        {
+            list.UserManager = users;
+        }
+
+        return [.. list.FilterPlaylistItems(pool, BaseItem.LibraryManager, User, new RefreshQueueService.RefreshCache(), userData)];
+    }
 
     /// <summary>
     /// Seeds one item's per-user watch state into the refresh cache, the way a real refresh would

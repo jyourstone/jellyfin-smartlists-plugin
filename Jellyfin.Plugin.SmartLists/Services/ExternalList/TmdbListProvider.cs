@@ -85,7 +85,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
             return result;
         }
 
-        private static async Task FetchUserListAsync(
+        internal static async Task FetchUserListAsync(
             HttpClient httpClient,
             string apiPath,
             string tmdbApiKey,
@@ -152,7 +152,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
             result.TotalItems = totalFetched;
         }
 
-        private static async Task FetchPaginatedAsync(
+        internal static async Task FetchPaginatedAsync(
             HttpClient httpClient,
             string apiPath,
             string tmdbApiKey,
@@ -218,7 +218,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
             result.TotalItems = totalFetched;
         }
 
-        private static async Task FetchCollectionAsync(
+        internal static async Task FetchCollectionAsync(
             HttpClient httpClient,
             string apiPath,
             string tmdbApiKey,
@@ -274,7 +274,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
         /// Resolves a themoviedb.org URL to the corresponding API path.
         /// Returns the API path and endpoint type.
         /// </summary>
-        private static (string? ApiPath, TmdbEndpointType EndpointType, ExternalListItemKind ItemKind) ResolveApiPath(string url)
+        internal static (string? ApiPath, TmdbEndpointType EndpointType, ExternalListItemKind ItemKind) ResolveApiPath(string url)
         {
             // User list: https://www.themoviedb.org/list/{id}
             var listMatch = UserListPattern().Match(url);
@@ -362,7 +362,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
             return (title, year);
         }
 
-        private static ExternalListItemKind GetItemKind(string? mediaType, TmdbItem? item = null, ExternalListItemKind fallbackKind = ExternalListItemKind.Unknown)
+        internal static ExternalListItemKind GetItemKind(string? mediaType, TmdbItem? item = null, ExternalListItemKind fallbackKind = ExternalListItemKind.Unknown)
         {
             var normalizedMediaType = mediaType?.Trim().ToLowerInvariant();
             var kind = normalizedMediaType switch
@@ -413,7 +413,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
         [GeneratedRegex(@"themoviedb\.org/(movie|tv)/?(?:[?#].*)?$", RegexOptions.IgnoreCase)]
         private static partial Regex BareMediaPattern();
 
-        private enum TmdbEndpointType
+        internal enum TmdbEndpointType
         {
             UserList,
             Collection,

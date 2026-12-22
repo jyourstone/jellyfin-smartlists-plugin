@@ -32,6 +32,12 @@ jobs:
           # Nothing here pushes; don't leave the token in .git/config for build steps to reach.
           persist-credentials: false
 
+      # Set up first, so the JS tests below still run on this Node when a .NET step fails.
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
       - name: Setup .NET
         uses: actions/setup-dotnet@v5
         with:
@@ -51,6 +57,21 @@ jobs:
           --configuration Release --no-restore
           --logger "trx;LogFileName=test-results.trx"
           --logger "console;verbosity=normal"
+          --collect:"XPlat Code Coverage"
+
+      - name: Coverage summary
+        # Informational only: no threshold, and this step must never fail the job.
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: python3 .github/scripts/coverage-summary.py Jellyfin.Plugin.SmartLists.Tests/TestResults >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Run JS tests
+        # The config-page JS does not depend on the .NET build, so report it even when that failed.
+        if: ${{ !cancelled() }}
+        run: |
+          ls Jellyfin.Plugin.SmartLists.Tests/Js/*.test.js > /dev/null
+          node --test "Jellyfin.Plugin.SmartLists.Tests/Js/*.test.js"
+          node dev/validate-templates.js
 
       - name: Upload test results
         if: ${{ !cancelled() }}

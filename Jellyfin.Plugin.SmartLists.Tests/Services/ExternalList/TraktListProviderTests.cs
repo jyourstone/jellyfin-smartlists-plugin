@@ -1,4 +1,7 @@
+using System.Net;
 using Jellyfin.Plugin.SmartLists.Services.ExternalList;
+using Jellyfin.Plugin.SmartLists.Tests.Support;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Jellyfin.Plugin.SmartLists.Tests.Services.ExternalList;
 
@@ -53,5 +56,71 @@ public class TraktListProviderTests
         });
 
         Assert.Equal(new ExternalListEntry(0, ExternalListItemKind.Unknown, "tt1160419", "438631", null, "Dune", 2021), entry);
+    }
+
+    // ---------------------------------------------------------------------------------
+    // URL handling and failure messages. The paging loop itself reads the client ID from
+    // Plugin.Instance, which is null in tests, so only its refusal without one is reachable here.
+    // ---------------------------------------------------------------------------------
+
+    [Theory]
+    [InlineData("https://trakt.tv/users/u/lists/l", true)]
+    [InlineData("http://www.trakt.tv/movies/trending", true)]
+    [InlineData("https://TRAKT.TV/shows/popular", true)]
+    [InlineData("https://app.trakt.tv/users/u/watchlist", true)]
+    [InlineData("https://trakt.tv.evil.test/users/u/lists/l", false)]  // suffix attack
+    [InlineData("https://nottrakt.tv/users/u/lists/l", false)]         // not a subdomain
+    [InlineData("ftp://trakt.tv/users/u/lists/l", false)]
+    [InlineData("trakt.tv/users/u/lists/l", false)]
+    [InlineData("", false)]
+    public void CanHandle_AcceptsOnlyTraktHosts(string url, bool expected)
+    {
+        Assert.Equal(expected, new TraktListProvider(null!, NullLogger<TraktListProvider>.Instance).CanHandle(url));
+    }
+
+    [Fact]
+    public async Task FetchList_WithoutConfiguredClientId_ThrowsBeforeAnyRequest()
+    {
+        var api = StubHttp.Answering(_ => null);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => new TraktListProvider(api, NullLogger<TraktListProvider>.Instance).FetchListAsync("https://trakt.tv/users/u/lists/l", CancellationToken.None));
+
+        Assert.Contains("client ID", ex.Message, StringComparison.Ordinal);
+        Assert.Empty(api.Requests);
+    }
+
+    [Theory]
+    [InlineData("https://trakt.tv/users/sean/lists/star-wars-in-order", "/users/sean/lists/star-wars-in-order/items")]
+    [InlineData("https://trakt.tv/users/sean/lists/star-wars-in-order/?sort=rank,asc", "/users/sean/lists/star-wars-in-order/items")]
+    [InlineData("https://trakt.tv/users/sean/lists/123456?display=movie", "/users/sean/lists/123456/items")]
+    [InlineData("https://trakt.tv/users/sean/lists/watchlist", "/users/sean/lists/watchlist/items")]   // a list named watchlist is still a list
+    [InlineData("https://trakt.tv/users/sean/watchlist", "/users/sean/watchlist")]
+    [InlineData("https://trakt.tv/users/sean/watchlist?type=movies", "/users/sean/watchlist")]
+    [InlineData("https://trakt.tv/movies/trending", "/movies/trending")]
+    [InlineData("https://trakt.tv/SHOWS/Popular", "/shows/popular")]
+    [InlineData("https://trakt.tv/movies/watched", "/movies/watched/weekly")]
+    [InlineData("https://trakt.tv/shows/played", "/shows/played/weekly")]
+    [InlineData("https://trakt.tv/shows/collected", "/shows/collected/weekly")]
+    [InlineData("https://trakt.tv/movies/anticipated", "/movies/anticipated")]
+    [InlineData("https://trakt.tv/movies/boxoffice", "/movies/boxoffice")]
+    [InlineData("https://trakt.tv/shows/boxoffice", null)]                  // box office is movies only
+    [InlineData("https://trakt.tv/movies/recommended", null)]
+    [InlineData("https://trakt.tv/users/sean/lists", null)]                 // the user's list index, not a list
+    [InlineData("https://trakt.tv/movies/tron-legacy-2010", null)]          // one movie
+    public void ResolveApiPath_MapsWebUrlsToApiPaths(string url, string? expected)
+    {
+        Assert.Equal(expected, TraktListProvider.ResolveApiPath(url));
+    }
+
+    // Trakt answers a rejected client ID with 403 and a VIP-only endpoint with 426; the message names the fix.
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden, "Trakt rejected the client ID")]
+    [InlineData(HttpStatusCode.UpgradeRequired, "This Trakt endpoint (/users/u/lists/l/items) requires a Trakt VIP subscription.")]
+    [InlineData(HttpStatusCode.NotFound, "Trakt API returned NotFound for /users/u/lists/l/items")]
+    [InlineData(HttpStatusCode.Unauthorized, "Trakt API returned Unauthorized for /users/u/lists/l/items")]
+    public void DescribeFailure_NamesWhatToFix(HttpStatusCode status, string expected)
+    {
+        Assert.Contains(expected, TraktListProvider.DescribeFailure(status, "/users/u/lists/l/items"), StringComparison.Ordinal);
     }
 }
