@@ -217,4 +217,74 @@ public class LetterboxdListProviderTests
         Assert.Equal(["/dave/list/retry/", "/film/retry-c/"], second.Paths);
         Assert.Equal(["238", "680", "603"], result.Entries.OrderBy(e => e.Position).Select(e => e.TmdbId));
     }
+
+    /// <summary>
+    /// A list of <paramref name="pages"/> pages at <paramref name="listPath"/>, one film on each: film
+    /// {prefix}{n} on page n, whose film page gives TMDB id n.
+    /// </summary>
+    private static StubHttp LongList(string listPath, string prefix, int pages)
+        => StubHttp.Answering(r =>
+        {
+            for (var page = 1; page <= pages; page++)
+            {
+                if (r.Path == (page == 1 ? listPath : listPath + "page/" + page + "/"))
+                {
+                    return (HttpStatusCode.OK, ListPage(page < pages ? listPath + "page/" + (page + 1) + "/" : null, prefix + page));
+                }
+
+                if (r.Path == "/film/" + prefix + page + "/")
+                {
+                    return (HttpStatusCode.OK, FilmPage(page.ToString()));
+                }
+            }
+
+            return null;
+        });
+
+    // A list longer than 50 pages is read up to page 50 and used, but no longer silently: the refresh is told
+    // that only the first 50 pages were read. The result still counts as complete, so it is reused in the run.
+    [Fact]
+    public async Task FetchList_LongerThan50Pages_ReadsThe50PagesAndWarns()
+    {
+        const string url = "https://letterboxd.com/dave/list/pagelimit-over/";
+        var api = LongList("/dave/list/pagelimit-over/", "pagelimit-over-", 51);
+
+        var result = await Fetch(api, url);
+
+        Assert.Equal(
+            "Letterboxd list https://letterboxd.com/dave/list/pagelimit-over/ has more than 50 pages; only the first 50 pages were read",
+            result.Warning);
+        Assert.True(result.IsComplete);
+        Assert.Equal(50, api.Paths.Count(p => p.StartsWith("/dave/list/pagelimit-over/", StringComparison.Ordinal)));
+        Assert.DoesNotContain("/dave/list/pagelimit-over/page/51/", api.Paths);
+        Assert.DoesNotContain("/film/pagelimit-over-51/", api.Paths);
+        Assert.Contains("50", result.Entries.Select(e => e.TmdbId));
+        Assert.Equal(50, result.TotalItems);
+    }
+
+    // A list of exactly 50 pages is read whole: page 50 has no next link, so nothing is left out.
+    [Fact]
+    public async Task FetchList_Exactly50Pages_DoesNotWarn()
+    {
+        var api = LongList("/dave/list/pagelimit-exact/", "pagelimit-exact-", 50);
+
+        var result = await Fetch(api, "https://letterboxd.com/dave/list/pagelimit-exact/");
+
+        Assert.Null(result.Warning);
+        Assert.Equal(50, result.TotalItems);
+    }
+
+    // A fetch limited to a number of films stops when it has them, here on page 50 of a longer list: the
+    // limit asked for, not the page limit, ended it.
+    [Fact]
+    public async Task FetchList_StoppedByMaxItems_DoesNotWarn()
+    {
+        var api = LongList("/dave/list/pagelimit-capped/", "pagelimit-capped-", 60);
+
+        var result = await Provider(api).FetchListAsync("https://letterboxd.com/dave/list/pagelimit-capped/", CancellationToken.None, maxItems: 50);
+
+        Assert.Null(result.Warning);
+        Assert.False(result.IsComplete);
+        Assert.DoesNotContain("/dave/list/pagelimit-capped/page/51/", api.Paths);
+    }
 }

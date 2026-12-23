@@ -69,7 +69,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
             _logger.LogInformation("Fetching Letterboxd list: {Url} (maxItems: {MaxItems})", url, maxItems);
 
             // Step 1: Scrape list pages for film slugs
-            var filmSlugs = await FetchAllFilmSlugsAsync(url, maxItems, cancellationToken).ConfigureAwait(false);
+            var filmSlugs = await FetchAllFilmSlugsAsync(url, maxItems, result, cancellationToken).ConfigureAwait(false);
 
             _logger.LogInformation("Found {Count} films on Letterboxd list, resolving TMDB IDs...", filmSlugs.Count);
 
@@ -96,13 +96,14 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
         /// Fetches all film slugs from the list, handling pagination.
         /// Returns a list of (slug, position) tuples preserving list order.
         /// </summary>
-        private async Task<List<string>> FetchAllFilmSlugsAsync(string url, int maxItems, CancellationToken cancellationToken)
+        private async Task<List<string>> FetchAllFilmSlugsAsync(string url, int maxItems, ExternalListResult result, CancellationToken cancellationToken)
         {
             var slugs = new List<string>();
             var normalizedUrl = url.TrimEnd('/') + "/";
             var currentPageUrl = normalizedUrl;
 
-            for (int page = 1; page <= MaxPages; page++)
+            int page;
+            for (page = 1; page <= MaxPages; page++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
@@ -143,6 +144,17 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
 
                 // Build next page URL from relative href
                 currentPageUrl = BaseUrl + nextMatch.Groups[1].Value;
+            }
+
+            // Only the page limit ends the loop without a break, and only after a page with a next link:
+            // the list goes on, and the pages read are used, so the refresh says so
+            if (page > MaxPages)
+            {
+                result.Warning = string.Format(
+                    CultureInfo.InvariantCulture,
+                    "Letterboxd list {0} has more than {1} pages; only the first {1} pages were read",
+                    url,
+                    MaxPages);
             }
 
             return slugs;

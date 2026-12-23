@@ -166,6 +166,12 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
         /// </summary>
         public bool IsComplete { get; set; } = true;
 
+        /// <summary>
+        /// Gets or sets something the refresh should tell the user although the list was fetched, for example
+        /// that only the first pages were read. It does not make the result incomplete.
+        /// </summary>
+        public string? Warning { get; set; }
+
         private bool HasKindSpecificIds =>
             UnknownImdbIds.Count > 0 || UnknownTmdbIds.Count > 0 || UnknownTvdbIds.Count > 0 ||
             MovieImdbIds.Count > 0 || MovieTmdbIds.Count > 0 || MovieTvdbIds.Count > 0 ||

@@ -10,6 +10,8 @@ External Lists let you populate smart lists from external services like MDBList,
 
 If a list can't be fetched (for example, the provider is down or there's a network error), every smart list that uses it is left unchanged for that refresh, and the refresh shows as failed with the list's URL and the reason. The next refresh tries again. This also covers a list URL that no provider recognises (for example a Scrob list after the Scrob server URL setting is changed) and a Letterboxd list where a film's page can't be fetched or read. TMDB and Trakt ask once more for a page when the service answers that it is busy, before treating the list as failed.
 
+A list is fetched once per refresh run, however many smart lists and users use it. A playlist shared by several users is built from the same fetch for all of them.
+
 Items are matched by comparing provider IDs between the external list and your library metadata. For episodes, the episode's own provider IDs are checked first. Parent series IDs are only used as a fallback when the external list entry represents a show/series, which lets show lists produce episode playlists without letting episode-level IDs match unrelated shows. Music lists (ListenBrainz) are matched by MusicBrainz recording IDs instead, with a title + artist fallback for tracks that lack MusicBrainz tags.
 
 ## Supported Providers
@@ -137,6 +139,9 @@ No API key required. Just use a public Letterboxd list or watchlist URL.
 ```
 External List / equals / https://letterboxd.com/official/list/letterboxds-top-500-films/
 ```
+
+!!! note "Lists Longer Than 50 Pages"
+    The plugin reads the first 50 pages of a Letterboxd list. A longer list is used up to that page, and the refresh shows a warning that only the first 50 pages were read.
 
 !!! warning "Letterboxd is Slow for Large Lists"
     Letterboxd list pages do not include TMDB IDs directly. The plugin must fetch each film's individual page to resolve its TMDB ID. This means a 250-film list requires ~250 additional HTTP requests, which can take several minutes. Resolved IDs are cached in memory for faster subsequent refreshes (until Jellyfin restarts). To minimize fetch time, use **External List Order Ascending** sort with a **Max Items** limit — the plugin will only fetch the first N items instead of the entire list.

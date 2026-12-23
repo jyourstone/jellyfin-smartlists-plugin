@@ -14,8 +14,13 @@ public class ExternalListFetchFailureTests
 {
     private const string Failing = "https://example.test/list/down";
     private const string Working = "https://example.test/list/up";
+    private const string Long = "https://example.test/list/long";
+    private const string LongWarning = "Example list https://example.test/list/long has more than 50 pages; only the first 50 pages were read";
 
-    /// <summary>Fails the <see cref="Failing"/> URL with what <paramref name="fail"/> returns, by default a DNS error.</summary>
+    /// <summary>
+    /// Fails the <see cref="Failing"/> URL with what <paramref name="fail"/> returns, by default a DNS error, and
+    /// fetches the <see cref="Long"/> URL with <see cref="LongWarning"/>.
+    /// </summary>
     private sealed class FakeProvider(Func<Exception>? fail = null) : IExternalListProvider
     {
         public int Calls { get; private set; }
@@ -27,7 +32,7 @@ public class ExternalListFetchFailureTests
             Calls++;
             return url == Failing
                 ? throw (fail?.Invoke() ?? new HttpRequestException("Name or service not known"))
-                : Task.FromResult(new ExternalListResult());
+                : Task.FromResult(new ExternalListResult { Warning = url == Long ? LongWarning : null });
         }
     }
 
@@ -51,6 +56,25 @@ public class ExternalListFetchFailureTests
         Assert.Equal([reason], cache.Warnings);
 
         Assert.Empty(await service.PreFetchListsAsync([Working], cache, CancellationToken.None));
+    }
+
+    // A list read only in part (its provider stopped at a page limit) is used, not failed, and every list in
+    // the drain that uses it is told so, without fetching it again.
+    [Fact]
+    public async Task FetchWithAWarning_IsUsed_AndItsWarningReportedForEveryListInTheDrain()
+    {
+        var provider = new FakeProvider();
+        var service = new ExternalListService([provider], NullLogger<ExternalListService>.Instance);
+        var cache = new RefreshQueueService.RefreshCache();
+
+        Assert.Empty(await service.PreFetchListsAsync([Long], cache, CancellationToken.None));
+        Assert.Equal([LongWarning], cache.Warnings);
+        Assert.False(cache.FailedExternalLists.ContainsKey(Long));
+        cache.Warnings.Clear(); // as the queue does when the first list's refresh ends
+
+        Assert.Empty(await service.PreFetchListsAsync([Long], cache, CancellationToken.None));
+        Assert.Equal([LongWarning], cache.Warnings);
+        Assert.Equal(1, provider.Calls);
     }
 
     // Whatever a provider throws, the list is failed. TaskCanceledException is how HttpClient reports a

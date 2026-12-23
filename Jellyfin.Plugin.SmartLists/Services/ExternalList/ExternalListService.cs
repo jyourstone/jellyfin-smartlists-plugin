@@ -86,6 +86,11 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                         {
                             cache.Warnings.Add(failure);
                         }
+                        else if (existing.Warning != null)
+                        {
+                            // Fetched with a warning (only the first pages read, say): every list using it is told
+                            cache.Warnings.Add(existing.Warning);
+                        }
 
                         continue;
                     }
@@ -113,6 +118,13 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                     cache.FailedExternalLists.TryRemove(url, out _);
                     _snapshots[url] = new ExternalListSnapshot(result, DateTime.UtcNow);
                     _logger.LogDebug("Cached external list {Url}: {Count} items (complete: {IsComplete})", url, result.TotalItems, result.IsComplete);
+
+                    // Used as fetched, but the refresh says what the provider reported (only the first pages read, say)
+                    if (result.Warning != null)
+                    {
+                        _logger.LogWarning("{Warning}", result.Warning);
+                        cache.Warnings.Add(result.Warning);
+                    }
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {

@@ -917,13 +917,27 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
         /// </summary>
         internal RefreshCache GetOrCreateRefreshCacheForUser(Guid userId)
         {
-            return _refreshCaches.GetOrAdd(userId, _ => new RefreshCache { LibraryManager = _libraryManager });
+            return _refreshCaches.GetOrAdd(userId, _ =>
+            {
+                // Providers take no user, so the caches of one run share what was fetched: a list is fetched once
+                // per run, and every user's copy of a shared playlist is built from that one fetch. The caches
+                // hold it between them, so it goes when they are dropped, and a refresh still running keeps it
+                var run = _refreshCaches.Values.FirstOrDefault();
+                return run == null
+                    ? new RefreshCache { LibraryManager = _libraryManager }
+                    : new RefreshCache
+                    {
+                        LibraryManager = _libraryManager,
+                        ExternalListData = run.ExternalListData,
+                        FailedExternalLists = run.FailedExternalLists,
+                    };
+            });
         }
 
         /// <summary>
         /// Clears all user caches
         /// </summary>
-        private void ClearCache()
+        internal void ClearCache()
         {
             if (_userCaches.Count > 0)
             {
@@ -1299,10 +1313,11 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
             public ConcurrentDictionary<Guid, Guid> ExtraOwnerSeriesId { get; } = new();
 
             // External list caches - pre-fetched list data and per-item membership
-            // Maps external list URL → fetched provider ID sets (populated by ExternalListService before filtering)
-            public ConcurrentDictionary<string, ExternalListResult> ExternalListData { get; } = new(StringComparer.OrdinalIgnoreCase);
+            // Maps external list URL → fetched provider ID sets (populated by ExternalListService before filtering).
+            // The queue gives every user's cache in a run the same ExternalListData and FailedExternalLists
+            public ConcurrentDictionary<string, ExternalListResult> ExternalListData { get; init; } = new(StringComparer.OrdinalIgnoreCase);
             // External list URLs whose fetch failed in this drain, each with why (ExternalListData holds an empty result for them)
-            public ConcurrentDictionary<string, string> FailedExternalLists { get; } = new(StringComparer.OrdinalIgnoreCase);
+            public ConcurrentDictionary<string, string> FailedExternalLists { get; init; } = new(StringComparer.OrdinalIgnoreCase);
             // Maps ItemId → list of external list URLs this item appears in (per-item cache)
             public ConcurrentDictionary<Guid, List<string>> ItemExternalLists { get; } = new();
             // Maps ItemId → best (lowest) position across the active external lists (for External List Order sorting)
