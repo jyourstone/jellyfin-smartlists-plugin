@@ -1240,7 +1240,7 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                     if (await playlistStore.SaveExistingAsync(playlistDto, stored =>
                         {
                             RefreshWriteBack.CopyToEdit(stored, playlistDto, processingLock != null);
-                            playlistDto.ListedUsersCanManage = stored.ListedUsersCanManage;
+                            RefreshWriteBack.KeepListedUsersCanManage(stored, playlistDto);
                         }) == null)
                     {
                         // Deleted or converted by another request while this edit was being saved

@@ -95,6 +95,19 @@ namespace Jellyfin.Plugin.SmartLists.Utilities
             }
         }
 
+        /// <summary>
+        /// For a save of a copy that was read a while ago: whether the listed users may manage the playlist is
+        /// decided on the admin page only, so the copy takes it from the latest stored one. A switch-off saved
+        /// since the copy was read is then not undone.
+        /// </summary>
+        public static void KeepListedUsersCanManage(SmartPlaylistDto stored, SmartPlaylistDto copy)
+        {
+            ArgumentNullException.ThrowIfNull(stored);
+            ArgumentNullException.ThrowIfNull(copy);
+
+            copy.ListedUsersCanManage = stored.ListedUsersCanManage;
+        }
+
         /// <inheritdoc cref="CopyToEdit(SmartPlaylistDto, SmartPlaylistDto, bool)"/>
         public static void CopyToEdit(SmartCollectionDto stored, SmartCollectionDto edited, bool editRemovedJellyfinItems)
         {

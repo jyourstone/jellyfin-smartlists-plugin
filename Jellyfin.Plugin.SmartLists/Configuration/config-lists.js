@@ -998,9 +998,10 @@
         if (!isCollection) {
             SmartLists.setElementChecked(page, '#playlistIsPublic', playlist.Public || false);
             // A playlist for several users is never public. The admin page hides the checkbox by the user
-            // selection; the user page has none, so it shows or hides it (and its heading) here, for every list
+            // selection; the user page has none, so it shows or hides it (and its heading) here, for every list.
+            // Only while such a playlist is edited: a copy of one belongs to the user alone
             if (SmartLists.IS_USER_PAGE) {
-                const shared = SmartLists.isSharedPlaylist(playlist);
+                const shared = editMode && SmartLists.isSharedPlaylist(playlist);
                 ['#sharingSectionTitle', '#publicCheckboxContainer'].forEach(function (selector) {
                     const element = page.querySelector(selector);
                     if (element) {

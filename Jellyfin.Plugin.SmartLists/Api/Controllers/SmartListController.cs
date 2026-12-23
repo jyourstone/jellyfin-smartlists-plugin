@@ -1785,8 +1785,9 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                     playlist.CreatedByUserId = existingPlaylist.CreatedByUserId;
                 }
 
-                // A client that does not send the option keeps the stored one (no value stays no value)
-                playlist.ListedUsersCanManage ??= existingPlaylist.ListedUsersCanManage;
+                // A client that does not send the option keeps the stored one (no value stays no value). The
+                // save takes it from the latest stored copy, so a switch-off saved meanwhile is not undone
+                var keepsStoredManageOption = playlist.ListedUsersCanManage == null;
 
                 // JellyfinPlaylistId is already set above from first user's mapping
 
@@ -1813,7 +1814,14 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
 
                 // Saved against the latest stored copy: an edit that did not wait for the queue can land just
                 // after a refresh of this list finished, and the custom images belong to the image endpoints
-                var updatedPlaylist = await playlistStore.SaveExistingAsync(playlist, stored => RefreshWriteBack.CopyToEdit(stored, playlist, deletesJellyfinItems));
+                var updatedPlaylist = await playlistStore.SaveExistingAsync(playlist, stored =>
+                {
+                    RefreshWriteBack.CopyToEdit(stored, playlist, deletesJellyfinItems);
+                    if (keepsStoredManageOption)
+                    {
+                        RefreshWriteBack.KeepListedUsersCanManage(stored, playlist);
+                    }
+                });
                 if (updatedPlaylist == null)
                 {
                     // Deleted or converted by another request while this edit was being saved

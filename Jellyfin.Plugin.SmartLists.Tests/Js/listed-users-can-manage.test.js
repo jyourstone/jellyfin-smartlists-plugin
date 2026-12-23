@@ -154,6 +154,11 @@ function formFiller(page) {
         sl.populateFormFromDto(form.page, playlist, { editMode: true, playlistId: 'abc' });
         return form;
     };
+    // Cloning fills the form from the source list without edit mode: saving creates a new list
+    form.copy = function (playlist) {
+        sl.populateFormFromDto(form.page, playlist, { name: 'Copy' });
+        return form;
+    };
     return form;
 }
 
@@ -179,6 +184,16 @@ test('populateFormFromDto: the user page hides "Make playlist public" for a play
     assert.deepEqual(shown(), { public: false, title: false });
     form.edit({ Type: 'Playlist', UserPlaylists: [{ UserId: 'a' }] });
     assert.deepEqual(shown(), { public: true, title: true });
+});
+
+// A copy made on the user page belongs to that user alone, whatever the list it was copied from
+test('populateFormFromDto: the user page shows "Make playlist public" for a copy of a playlist for several users', function () {
+    const form = formFiller('user');
+    form.edit(shared(true));
+    assert.equal(form.public.style.display, 'none');
+    form.copy(shared(true));
+    assert.notEqual(form.public.style.display, 'none');
+    assert.notEqual(form.title.style.display, 'none');
 });
 
 test('populateFormFromDto: the admin page leaves "Make playlist public" to the user selection', function () {
