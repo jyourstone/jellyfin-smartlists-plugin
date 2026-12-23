@@ -59,6 +59,8 @@ A playlist for several selected users has a **Listed users can manage this playl
 
 The option turns off when the playlist no longer has several named users (one user left, or **All users**), and has to be turned on again after adding users.
 
+Switching the option off applies to requests that arrive after it is saved. One that is already being processed, such as a delete or a conversion a listed user started a moment earlier, may still finish.
+
 The option is also off for playlists for several users created before it existed: they stay off the user page, as before, and requests that their users send to the plugin's API directly are refused too. Edit such a playlist and turn the option on to let its users manage it. The list card on the admin page shows which way each playlist for several users is set.
 
 !!! warning "All-User Playlists and User Page Access"
