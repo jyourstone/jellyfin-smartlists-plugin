@@ -25,7 +25,7 @@ The project targets `net10.0` (Jellyfin 12). The build treats all warnings as er
 
 ### Tests
 
-Unit tests live in `Jellyfin.Plugin.SmartLists.Tests` (xunit, ~3,200 tests, about two seconds). They cover the query engine (operators, field extraction from real Jellyfin entity objects, prefilter resolvers, `FieldRegistry` invariants), the filtering pipeline in `SmartList.cs`, the sort implementations in `Core/Orders/`, the external-list providers, the list controllers, the refresh queue's bookkeeping, the stores, cleanup, backup and `Utilities/`. None of it needs a running Jellyfin. There is no mocking library: Jellyfin's services are hand-rolled `DispatchProxy` fakes under `Support/` that throw on any member a test did not stub on purpose.
+Unit tests live in `Jellyfin.Plugin.SmartLists.Tests` (xunit, ~3,400 tests, about two seconds). They cover the query engine (operators, field extraction from real Jellyfin entity objects, prefilter resolvers, `FieldRegistry` invariants), the filtering pipeline in `SmartList.cs`, the sort implementations in `Core/Orders/`, the external-list providers, the list controllers, the refresh queue's bookkeeping, the stores, cleanup, backup and `Utilities/`. None of it needs a running Jellyfin. There is no mocking library: Jellyfin's services are hand-rolled `DispatchProxy` fakes under `Support/` that throw on any member a test did not stub on purpose.
 
 - `Support/TestItems.cs` — factories for real entity objects, and the process-wide `TestLibraryManager` (keyed by GUID, because test classes run in parallel).
 - `Support/ControllerHarness.cs` — builds the controllers over the real stores, image service and refresh queue in a temp folder.
