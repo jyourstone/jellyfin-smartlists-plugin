@@ -6,13 +6,11 @@
     let aggressivePollingTimeout = null;
 
     /**
-     * Escape HTML to prevent XSS (using safe DOM-based approach)
+     * Escape text for HTML content and for attribute values. The shared helper escapes quotation marks
+     * as well; reading an element's markup back does not, so its result could end an attribute early.
      */
     function escapeHtml(text) {
-        if (text == null) return '';
-        const div = document.createElement('div');
-        div.textContent = text;
-        return div.innerHTML;
+        return window.SmartLists.escapeHtml(text);
     }
 
     /**
