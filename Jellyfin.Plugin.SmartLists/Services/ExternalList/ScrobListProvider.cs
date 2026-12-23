@@ -71,10 +71,8 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
         }
 
         /// <inheritdoc />
-        public async Task<ExternalListResult> FetchListAsync(string url, CancellationToken cancellationToken, int maxItems = 0)
+        public Task<ExternalListResult> FetchListAsync(string url, CancellationToken cancellationToken, int maxItems = 0)
         {
-            var result = new ExternalListResult();
-
             var serverUrl = Plugin.Instance?.Configuration?.ScrobServerUrl;
             if (string.IsNullOrWhiteSpace(serverUrl))
             {
@@ -88,6 +86,16 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                 throw new InvalidOperationException(
                     "Scrob API key is not configured. Set the API key in Settings > External Lists.");
             }
+
+            return FetchListAsync(url, serverUrl, apiKey, maxItems, cancellationToken);
+        }
+
+        /// <summary>
+        /// Fetches the list from the given server with the given API key.
+        /// </summary>
+        internal async Task<ExternalListResult> FetchListAsync(string url, string serverUrl, string apiKey, int maxItems, CancellationToken cancellationToken)
+        {
+            var result = new ExternalListResult();
 
             var listId = ParseListId(url);
             if (listId == null)
@@ -104,7 +112,6 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
             var httpClient = _httpClientFactory.CreateClient("Scrob");
 
             int position = 0;
-            HttpStatusCode? failureStatus = null;
 
             try
             {
@@ -117,53 +124,48 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
 
                 if (!response.IsSuccessStatusCode)
                 {
-                    // Recorded here and thrown after the try block: the catch-all below would
-                    // otherwise swallow it, and an empty-but-complete result silently empties the
-                    // list (or, for a NotEqual rule, matches the whole library) with no warning.
-                    failureStatus = response.StatusCode;
+                    throw new InvalidOperationException(DescribeFailure(response.StatusCode, listId.Value));
                 }
-                else
+
+                var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                // A missing items collection means this is not a Scrob list response (an error
+                // envelope, another app on the configured URL, ...). Treating it as an empty list
+                // would be the same silent failure as a parse error, so make it one. A real list
+                // with no items still deserializes to an empty array and passes through.
+                var items = JsonSerializer.Deserialize<ScrobListResponse>(json)?.Items
+                    ?? throw new JsonException("The Scrob response did not contain an items collection.");
+
+                foreach (var item in items)
                 {
-                    var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                    // A missing items collection means this is not a Scrob list response (an error
-                    // envelope, another app on the configured URL, ...). Treating it as an empty list
-                    // would be the same silent failure as a parse error, so make it one. A real list
-                    // with no items still deserializes to an empty array and passes through.
-                    var items = JsonSerializer.Deserialize<ScrobListResponse>(json)?.Items
-                        ?? throw new JsonException("The Scrob response did not contain an items collection.");
+                    var media = item.Media;
+                    var kind = GetItemKind(media?.Type);
 
-                    foreach (var item in items)
+                    // Scrob lists can also hold people (its UI has an add-to-list button on person
+                    // pages). A TMDB person ID shares the numeric range of movie/series IDs, and the
+                    // Unknown bucket is a cross-kind fallback for every library item, so storing one
+                    // would drag an unrelated title into the list. Skip unrecognised kinds instead,
+                    // still advancing the position so the remaining items keep their list order.
+                    if (media == null || kind == ExternalListItemKind.Unknown)
                     {
-                        var media = item.Media;
-                        var kind = GetItemKind(media?.Type);
-
-                        // Scrob lists can also hold people (its UI has an add-to-list button on person
-                        // pages). A TMDB person ID shares the numeric range of movie/series IDs, and the
-                        // Unknown bucket is a cross-kind fallback for every library item, so storing one
-                        // would drag an unrelated title into the list. Skip unrecognised kinds instead,
-                        // still advancing the position so the remaining items keep their list order.
-                        if (media == null || kind == ExternalListItemKind.Unknown)
-                        {
-                            position++;
-                            continue;
-                        }
-
-                        // For episodes Scrob resolved from TVDB (no TMDB counterpart) tmdb_id holds the
-                        // TVDB *episode* ID, flagged by tvdb_sourced — route it to the TVDB bucket.
-                        var isTvdbEpisode = kind == ExternalListItemKind.Episode && media.TvdbSourced;
-                        var tmdbId = isTvdbEpisode ? null : media.TmdbId;
-                        var tvdbId = isTvdbEpisode
-                            ? media.TmdbId
-                            : (kind == ExternalListItemKind.Show ? media.ShowTvdbId : null);
-
-                        result.AddProviderIds(kind, null, tmdbId, tvdbId, position);
                         position++;
+                        continue;
+                    }
 
-                        // Stop early if we have enough items
-                        if (maxItems > 0 && position >= maxItems)
-                        {
-                            break;
-                        }
+                    // For episodes Scrob resolved from TVDB (no TMDB counterpart) tmdb_id holds the
+                    // TVDB *episode* ID, flagged by tvdb_sourced — route it to the TVDB bucket.
+                    var isTvdbEpisode = kind == ExternalListItemKind.Episode && media.TvdbSourced;
+                    var tmdbId = isTvdbEpisode ? null : media.TmdbId;
+                    var tvdbId = isTvdbEpisode
+                        ? media.TmdbId
+                        : (kind == ExternalListItemKind.Show ? media.ShowTvdbId : null);
+
+                    result.AddProviderIds(kind, null, tmdbId, tvdbId, position);
+                    position++;
+
+                    // Stop early if we have enough items
+                    if (maxItems > 0 && position >= maxItems)
+                    {
+                        break;
                     }
                 }
             }
@@ -174,25 +176,9 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
             }
             catch (JsonException ex)
             {
-                // Same reasoning as the failure status below: an empty-but-complete result silently
-                // empties the list (or, for a NotEqual rule, matches the whole library) with no warning.
                 throw new InvalidOperationException(
                     $"Scrob returned a response for list {listId} that could not be read. Check that the "
                     + "Scrob Server URL in Settings > External Lists points at Scrob itself.", ex);
-            }
-            catch (HttpRequestException)
-            {
-                // Same reasoning, and the same as TraktListProvider: an unreachable server must not be
-                // reported as an empty list. Anything else unexpected propagates for the same reason —
-                // ExternalListService logs it and records a refresh warning.
-                throw;
-            }
-
-            if (failureStatus != null)
-            {
-                // Throwing (rather than returning empty) is what gets the reason in front of the
-                // user: ExternalListService only records a refresh warning when a provider throws.
-                throw new InvalidOperationException(DescribeFailure(failureStatus.Value, listId.Value));
             }
 
             result.TotalItems = position;

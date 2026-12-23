@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Net.Http;
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -21,7 +22,6 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
     {
         private const string BaseUrl = "https://letterboxd.com";
         private const int MaxConcurrentFilmRequests = 3;
-        private const int DelayBetweenRequestsMs = 350;
         private const int MaxPages = 50;
 
         private readonly IHttpClientFactory _httpClientFactory;
@@ -38,6 +38,12 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
             _httpClientFactory = httpClientFactory;
             _logger = logger;
         }
+
+        /// <summary>
+        /// Gets the pause before each film page request (rate limiting). Tests replace it.
+        /// </summary>
+        internal Func<CancellationToken, Task> FilmRequestPause { get; init; } =
+            cancellationToken => Task.Delay(TimeSpan.FromMilliseconds(350), cancellationToken);
 
         /// <inheritdoc />
         public bool CanHandle(string url)
@@ -63,13 +69,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
             _logger.LogInformation("Fetching Letterboxd list: {Url} (maxItems: {MaxItems})", url, maxItems);
 
             // Step 1: Scrape list pages for film slugs
-            var filmSlugs = await FetchAllFilmSlugsAsync(url, maxItems, cancellationToken).ConfigureAwait(false);
-
-            if (filmSlugs.Count == 0)
-            {
-                _logger.LogWarning("No films found on Letterboxd list: {Url}", url);
-                return result;
-            }
+            var filmSlugs = await FetchAllFilmSlugsAsync(url, maxItems, result, cancellationToken).ConfigureAwait(false);
 
             _logger.LogInformation("Found {Count} films on Letterboxd list, resolving TMDB IDs...", filmSlugs.Count);
 
@@ -96,20 +96,28 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
         /// Fetches all film slugs from the list, handling pagination.
         /// Returns a list of (slug, position) tuples preserving list order.
         /// </summary>
-        private async Task<List<string>> FetchAllFilmSlugsAsync(string url, int maxItems, CancellationToken cancellationToken)
+        private async Task<List<string>> FetchAllFilmSlugsAsync(string url, int maxItems, ExternalListResult result, CancellationToken cancellationToken)
         {
             var slugs = new List<string>();
             var normalizedUrl = url.TrimEnd('/') + "/";
             var currentPageUrl = normalizedUrl;
 
-            for (int page = 1; page <= MaxPages; page++)
+            int page;
+            for (page = 1; page <= MaxPages; page++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
                 var html = await FetchPageAsync(currentPageUrl, cancellationToken).ConfigureAwait(false);
 
-                // Extract film slugs from data-target-link attributes
+                // Extract film slugs from data-target-link attributes. A page without any (a bot-challenge page,
+                // changed markup) could not be read
                 var matches = FilmTargetLinkPattern().Matches(html);
+                if (matches.Count == 0)
+                {
+                    throw new HttpRequestException(
+                        string.Format(CultureInfo.InvariantCulture, "Letterboxd returned a page without any films for {0}", currentPageUrl));
+                }
+
                 foreach (Match match in matches)
                 {
                     slugs.Add(match.Groups[1].Value);
@@ -138,6 +146,17 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                 currentPageUrl = BaseUrl + nextMatch.Groups[1].Value;
             }
 
+            // Only the page limit ends the loop without a break, and only after a page with a next link:
+            // the list goes on, and the pages read are used, so the refresh says so
+            if (page > MaxPages)
+            {
+                result.Warning = string.Format(
+                    CultureInfo.InvariantCulture,
+                    "Letterboxd list {0} has more than {1} pages; only the first {1} pages were read",
+                    url,
+                    MaxPages);
+            }
+
             return slugs;
         }
 
@@ -154,6 +173,9 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
             using var semaphore = new SemaphoreSlim(MaxConcurrentFilmRequests, MaxConcurrentFilmRequests);
             var resultLock = new object();
             var tasks = new List<Task>();
+
+            // Set by the first film page that fails, for this loop and for the film requests still pausing
+            var filmFailed = new StrongBox<bool>();
 
             for (int i = 0; i < filmSlugs.Count; i++)
             {
@@ -172,14 +194,23 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                 }
 
                 await semaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
-                tasks.Add(FetchFilmTmdbIdAsync(slug, position, result, resultLock, semaphore, cancellationToken));
+
+                // A film page that failed fails the fetch: start no more requests, let those in flight finish
+                if (Volatile.Read(ref filmFailed.Value))
+                {
+                    break;
+                }
+
+                tasks.Add(FetchFilmTmdbIdAsync(slug, position, result, resultLock, semaphore, filmFailed, cancellationToken));
             }
 
+            // Throws the first film page failure: the films resolved are not the whole list
             await Task.WhenAll(tasks).ConfigureAwait(false);
         }
 
         /// <summary>
-        /// Fetches a single film page to extract its TMDB ID.
+        /// Fetches a single film page to extract its TMDB ID. A page that cannot be fetched throws;
+        /// a page without a TMDB ID leaves the film out.
         /// </summary>
         private async Task FetchFilmTmdbIdAsync(
             string slug,
@@ -187,6 +218,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
             ExternalListResult result,
             object resultLock,
             SemaphoreSlim semaphore,
+            StrongBox<bool> filmFailed,
             CancellationToken cancellationToken)
         {
             try
@@ -194,7 +226,13 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                 Interlocked.Increment(ref _uncachedCount);
 
                 // Rate-limit: small delay before each request
-                await Task.Delay(DelayBetweenRequestsMs, cancellationToken).ConfigureAwait(false);
+                await FilmRequestPause(cancellationToken).ConfigureAwait(false);
+
+                // Another film page failed during the pause: the fetch fails anyway, so send nothing more
+                if (Volatile.Read(ref filmFailed.Value))
+                {
+                    return;
+                }
 
                 var filmUrl = BaseUrl + "/film/" + slug + "/";
                 var html = await FetchPageAsync(filmUrl, cancellationToken).ConfigureAwait(false);
@@ -210,18 +248,23 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                         result.AddProviderIds(ExternalListItemKind.Movie, null, tmdbId, null, position);
                     }
                 }
-                else
+                else if (FilmPagePattern().IsMatch(html))
                 {
                     _logger.LogDebug("No TMDB ID found for Letterboxd film: {Slug}", slug);
                 }
+                else
+                {
+                    // Not a film page (a bot-challenge page answered with 200, changed markup): it could not be
+                    // read, which is not the same as a film without a TMDB ID
+                    throw new HttpRequestException(
+                        string.Format(CultureInfo.InvariantCulture, "Letterboxd returned a page that is not a film page for {0}", filmUrl));
+                }
             }
-            catch (OperationCanceledException)
+            catch
             {
+                // Set before the permit is released below, so neither the loop nor a pausing request misses it
+                Volatile.Write(ref filmFailed.Value, true);
                 throw;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogDebug(ex, "Failed to fetch TMDB ID for Letterboxd film: {Slug}", slug);
             }
             finally
             {
@@ -275,5 +318,13 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
         /// </summary>
         [GeneratedRegex(@"data-tmdb-id=""(\d+)""", RegexOptions.None)]
         private static partial Regex TmdbIdPattern();
+
+        /// <summary>
+        /// Matches what marks a page as a Letterboxd film page, with or without a TMDB ID: the body's
+        /// data-type="film", or the og:url of a film. Either is enough, so one of them changing does not
+        /// fail every list that holds a film without a TMDB ID.
+        /// </summary>
+        [GeneratedRegex(@"data-type=""film""|property=""og:url""\s+content=""https://letterboxd\.com/film/", RegexOptions.None)]
+        private static partial Regex FilmPagePattern();
     }
 }

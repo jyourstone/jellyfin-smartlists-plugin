@@ -166,6 +166,12 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
         /// </summary>
         public bool IsComplete { get; set; } = true;
 
+        /// <summary>
+        /// Gets or sets something the refresh should tell the user although the list was fetched, for example
+        /// that only the first pages were read. It does not make the result incomplete.
+        /// </summary>
+        public string? Warning { get; set; }
+
         private bool HasKindSpecificIds =>
             UnknownImdbIds.Count > 0 || UnknownTmdbIds.Count > 0 || UnknownTvdbIds.Count > 0 ||
             MovieImdbIds.Count > 0 || MovieTmdbIds.Count > 0 || MovieTvdbIds.Count > 0 ||
@@ -419,6 +425,9 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
         /// <summary>
         /// Fetches items from the external list and returns their provider IDs.
         /// Each provider reads its own credentials from plugin configuration.
+        /// Throws when the list cannot be fetched or read in full; <see cref="ExternalListService"/> then leaves
+        /// the smart lists using it unchanged. A returned result is the whole list (up to <paramref name="maxItems"/>),
+        /// so an empty result means the list exists and is empty.
         /// </summary>
         /// <param name="url">The external list URL.</param>
         /// <param name="cancellationToken">Cancellation token.</param>

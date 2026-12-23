@@ -42,7 +42,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
         }
 
         /// <inheritdoc />
-        public async Task<ExternalListResult> FetchListAsync(string url, CancellationToken cancellationToken, int maxItems = 0)
+        public Task<ExternalListResult> FetchListAsync(string url, CancellationToken cancellationToken, int maxItems = 0)
         {
             var clientId = Plugin.Instance?.Configuration?.TraktClientId ?? string.Empty;
             if (string.IsNullOrWhiteSpace(clientId))
@@ -51,6 +51,14 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                     "Trakt client ID is not configured. Set the client ID in Settings > External Lists.");
             }
 
+            return FetchListAsync(url, clientId, maxItems, cancellationToken);
+        }
+
+        /// <summary>
+        /// Fetches the list with the given client ID, under the <see cref="IExternalListProvider.FetchListAsync"/> contract.
+        /// </summary>
+        internal async Task<ExternalListResult> FetchListAsync(string url, string clientId, int maxItems, CancellationToken cancellationToken)
+        {
             var result = new ExternalListResult();
 
             // Determine which API endpoint to call based on the URL
@@ -78,29 +86,23 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
 
                     var requestUrl = $"{ApiBaseUrl}{apiPath}?page={page}&limit={PageSize}&extended=full";
 
-                    using var request = new HttpRequestMessage(HttpMethod.Get, requestUrl);
-                    request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-                    request.Headers.Add("trakt-api-version", "2");
-                    request.Headers.Add("trakt-api-key", clientId);
-                    request.Headers.TryAddWithoutValidation("User-Agent", ExternalListUserAgent.Resolve("JellyfinSmartLists/1.0"));
+                    // A transient status (429, 502, 503, 504) is asked for once more: a chart has no page cap
+                    using var response = await ExternalListRetry.SendAsync(
+                        () => SendPageRequestAsync(httpClient, requestUrl, clientId, cancellationToken),
+                        cancellationToken).ConfigureAwait(false);
 
-                    using var response = await httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
-
+                    // Also on a later page: the pages already read returned as complete would drop the rest from the smart list
                     if (!response.IsSuccessStatusCode)
                     {
-                        if (totalFetched == 0)
-                        {
-                            throw new HttpRequestException(DescribeFailure(response.StatusCode, apiPath));
-                        }
-
-                        _logger.LogWarning("Trakt API returned {StatusCode} on page {Page}, stopping pagination", response.StatusCode, page);
-                        break;
+                        throw new HttpRequestException(DescribeFailure(response.StatusCode, apiPath));
                     }
 
                     var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                    var items = JsonSerializer.Deserialize<TraktListItem[]>(json);
+                    // A null body holds no list: not an empty list or the end of one
+                    var items = JsonSerializer.Deserialize<TraktListItem[]>(json)
+                        ?? throw new JsonException("Trakt returned no list items for " + apiPath);
 
-                    if (items == null || items.Length == 0)
+                    if (items.Length == 0)
                     {
                         break;
                     }
@@ -139,14 +141,6 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                 _logger.LogDebug("Trakt fetch cancelled for {Url}", url);
                 throw;
             }
-            catch (HttpRequestException)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Unexpected error fetching Trakt list: {Url}", url);
-            }
 
             result.TotalItems = totalFetched;
             result.IsComplete = maxItems <= 0 || totalFetched < maxItems;
@@ -155,6 +149,20 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                 totalFetched, url, result.ImdbIds.Count, result.TmdbIds.Count, result.TvdbIds.Count);
 
             return result;
+        }
+
+        /// <summary>
+        /// Sends one page request with the Trakt headers.
+        /// </summary>
+        private static async Task<HttpResponseMessage> SendPageRequestAsync(HttpClient httpClient, string requestUrl, string clientId, CancellationToken cancellationToken)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, requestUrl);
+            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+            request.Headers.Add("trakt-api-version", "2");
+            request.Headers.Add("trakt-api-key", clientId);
+            request.Headers.TryAddWithoutValidation("User-Agent", ExternalListUserAgent.Resolve("JellyfinSmartLists/1.0"));
+
+            return await httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
         }
 
         /// <summary>

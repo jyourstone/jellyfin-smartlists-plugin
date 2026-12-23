@@ -8,7 +8,9 @@ External Lists let you populate smart lists from external services like MDBList,
 2. Create a rule with the `External List` field, `equals` operator, and the list URL as the value
 3. On refresh, the plugin fetches the external list and matches items by provider IDs (IMDb, TMDB, TVDB) against your Jellyfin library
 
-If a list can't be fetched (for example, the provider is down or there's a network error), every smart list that uses it is left unchanged for that refresh, and the refresh shows as failed with the list's URL. The next refresh tries again. Some providers report a failed request as an empty or shortened list instead (see [Missing Items](#missing-items)), and those are used as returned.
+If a list can't be fetched (for example, the provider is down or there's a network error), every smart list that uses it is left unchanged for that refresh, and the refresh shows as failed with the list's URL and the reason. The next refresh run tries again. This also covers a list URL that no provider recognises (for example a Scrob list after the Scrob server URL setting is changed) and a Letterboxd list where a film's page can't be fetched or read. TMDB and Trakt ask once more for a page when the service answers that it is busy, before treating the list as failed.
+
+A list is fetched once per refresh run (everything queued until the queue is empty), and what that fetch gave is used for the rest of the run: a list that could not be fetched is not asked for again until the next run, and a changed API key or server URL applies to an already fetched list from the next run. A playlist shared by several users is built from the same fetch for all of them.
 
 Items are matched by comparing provider IDs between the external list and your library metadata. For episodes, the episode's own provider IDs are checked first. Parent series IDs are only used as a fallback when the external list entry represents a show/series, which lets show lists produce episode playlists without letting episode-level IDs match unrelated shows. Music lists (ListenBrainz) are matched by MusicBrainz recording IDs instead, with a title + artist fallback for tracks that lack MusicBrainz tags.
 
@@ -137,6 +139,9 @@ No API key required. Just use a public Letterboxd list or watchlist URL.
 ```
 External List / equals / https://letterboxd.com/official/list/letterboxds-top-500-films/
 ```
+
+!!! note "Lists Longer Than 50 Pages"
+    The plugin reads the first 50 pages of a Letterboxd list. A longer list is used up to that page, and the refresh shows a warning that only the first 50 pages were read.
 
 !!! warning "Letterboxd is Slow for Large Lists"
     Letterboxd list pages do not include TMDB IDs directly. The plugin must fetch each film's individual page to resolve its TMDB ID. This means a 250-film list requires ~250 additional HTTP requests, which can take several minutes. Resolved IDs are cached in memory for faster subsequent refreshes (until Jellyfin restarts). To minimize fetch time, use **External List Order Ascending** sort with a **Max Items** limit — the plugin will only fetch the first N items instead of the entire list.
@@ -365,7 +370,7 @@ This creates a collection sorted exactly like IMDb's Top 250 chart.
 For each external list, the dialog shows how many entries are missing, when the external list was last fetched, and a table of the missing entries: their position in the external list, title and year where known, type, and links to IMDb, TMDB and TVDB. **Download CSV** saves the missing entries of all the list's external lists to a spreadsheet file.
 
 - **Uses the last fetch**: Opening the dialog does not contact the provider. It uses each external list as it was last fetched by a refresh of this list, or of any other list with the same URL. To see current data, click **Refresh** (enable the list first if it is disabled), wait for the refresh to finish, then open Missing items again.
-- **Empty until fetched**: Fetched lists are kept in memory only. After a server restart, the dialog shows "No data yet" until a refresh fetches the list successfully. A fetch that fails with an error (for example, because the provider's API key is missing) leaves the last fetched data in place, or "No data yet" if there is none. Some providers report a failed request as an empty or shortened list instead, for example MDBList when its API returns an error, or an IMDb list that is private. That replaces the previous data, and the dialog then shows that the list returned no entries, or checks only the entries that were fetched.
+- **Empty until fetched**: Fetched lists are kept in memory only. After a server restart, the dialog shows "No data yet" until a refresh fetches the list successfully. A fetch that fails with an error (for example, because the provider's API key is missing) leaves the last fetched data in place, or "No data yet" if there is none.
 - **Checks the whole server**: Your library is checked live when you open the dialog, across all libraries on the server.
 - **Matches like the rule**: Movie entries are checked against movies, show entries against series (a show counts as present when the series is in your library), and episode entries against episodes. IMDb entries are checked against movies, series, episodes, music videos and videos whatever type IMDb gives them, as the External List rule does; the type is shown for reference only.
 - **Titles depend on the provider**: MDBList, Trakt, TMDB and IMDb entries include a title. Letterboxd and Scrob entries show IDs only.

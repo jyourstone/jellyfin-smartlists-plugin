@@ -324,3 +324,50 @@ test('generatePlaylistCardHtml: the user page hides admin-only rows and the Miss
     list.ExpressionSets = [{ Expressions: [{ MemberName: 'Name', Operator: 'Contains', TargetValue: 'x' }] }];
     assert.ok(renderSL.generatePlaylistCardHtml(list, '', 'o', 'c').indexOf('kebab-missing-items-btn') === -1);
 });
+
+// ===== Refresh status =====
+
+// The status page puts a refresh's message in an attribute of its status link. The message carries
+// text from outside (a list name, an external list URL, what a provider answered), so a quotation
+// mark in it must not end the attribute.
+test('refresh history: a message stays inside the attribute it is put in', async function () {
+    const container = { innerHTML: '', querySelectorAll: function () { return []; } };
+    const page = { querySelector: function (s) { return s === '#refresh-history-container' ? container : null; } };
+    const root = { classList: { contains: function (c) { return c === 'SmartListsConfigurationPage'; } } };
+    const entry = {
+        listName: 'L', listType: 'Playlist', triggerType: 'Manual', success: false, duration: 1500,
+        endTime: '2026-01-01T00:00:00Z', errorMessage: 'Could not fetch "list" <b>x</b> data-probe="1'
+    };
+    const status = loadSmartLists({
+        globals: {
+            document: {
+                readyState: 'loading',
+                addEventListener: function () {},
+                querySelector: function (s) {
+                    if (s === '.SmartListsConfigurationPage:not(.hide)') { return page; }
+                    return s === '.SmartListsConfigurationPage' ? root : null;
+                },
+                // As a browser's element answers: its markup escapes & < > and leaves quotation marks alone
+                createElement: function () {
+                    return {
+                        set textContent(value) { this.text = String(value); },
+                        get innerHTML() { return this.text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+                    };
+                }
+            },
+            ApiClient: {
+                getUrl: function (p) { return p; },
+                ajax: function () {
+                    return Promise.resolve({ ok: true, json: function () { return Promise.resolve({ history: [entry] }); } });
+                }
+            }
+        }
+    }).Status;
+
+    status.loadStatusPage();
+    await new Promise(function (resolve) { setImmediate(resolve); });
+
+    const attribute = /data-message="([^"]*)"/.exec(container.innerHTML);
+    assert.ok(attribute, container.innerHTML);
+    assert.equal(attribute[1], 'Could not fetch &quot;list&quot; &lt;b&gt;x&lt;&#x2F;b&gt; data-probe=&quot;1');
+});

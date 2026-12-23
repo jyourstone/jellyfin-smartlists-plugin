@@ -209,11 +209,11 @@ public class TmdbListProviderTests
         Assert.Single(api.Requests);
     }
 
-    // A first page that fails is a failed fetch, whichever endpoint it is.
+    // A first page that fails is a failed fetch, whichever endpoint it is. A status that is not transient
+    // fails at once, without asking again.
     [Theory]
     [InlineData(HttpStatusCode.Unauthorized)]
     [InlineData(HttpStatusCode.NotFound)]
-    [InlineData(HttpStatusCode.TooManyRequests)]
     [InlineData(HttpStatusCode.InternalServerError)]
     public async Task FailedFirstRequest_Throws(HttpStatusCode status)
     {
@@ -223,6 +223,130 @@ public class TmdbListProviderTests
         await Assert.ThrowsAsync<HttpRequestException>(() => TmdbListProvider.FetchUserListAsync(client, "/list/1", "k", new ExternalListResult(), 0, CancellationToken.None));
         await Assert.ThrowsAsync<HttpRequestException>(() => TmdbListProvider.FetchPaginatedAsync(client, "/movie/popular", "k", new ExternalListResult(), 500, 0, ExternalListItemKind.Movie, CancellationToken.None));
         await Assert.ThrowsAsync<HttpRequestException>(() => TmdbListProvider.FetchCollectionAsync(client, "/collection/10", "k", new ExternalListResult(), 0, CancellationToken.None));
+
+        Assert.Equal(3, api.Requests.Count);
+    }
+
+    // A later page that fails is a failed fetch too: the pages already read are not the whole list, and
+    // returning them as complete would drop the rest from the smart list.
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    public async Task FailedLaterPage_Throws(HttpStatusCode status)
+    {
+        var userList = StubHttp.Answering(r => r.Query("page") == "1"
+            ? new StubResponse(HttpStatusCode.OK, """{"items": [{"id": 550, "title": "Fight Club"}], "total_pages": 2}""")
+            : new StubResponse(status));
+        var chart = StubHttp.Answering(r => r.Query("page") == "1"
+            ? new StubResponse(HttpStatusCode.OK, """{"page": 1, "results": [{"id": 603, "title": "The Matrix"}], "total_pages": 2}""")
+            : new StubResponse(status));
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => TmdbListProvider.FetchUserListAsync(userList.CreateClient("TmdbList"), "/list/1", "k", new ExternalListResult(), 0, CancellationToken.None));
+        await Assert.ThrowsAsync<HttpRequestException>(() => TmdbListProvider.FetchPaginatedAsync(chart.CreateClient("TmdbList"), "/movie/popular", "k", new ExternalListResult(), 500, 0, ExternalListItemKind.Movie, CancellationToken.None));
+
+        Assert.Equal(["1", "2"], userList.Requests.Select(r => r.Query("page")));
+        Assert.Equal(["1", "2"], chart.Requests.Select(r => r.Query("page")));
+    }
+
+    /// <summary>
+    /// A two-page chart whose <paramref name="failingPage"/> is answered <paramref name="failures"/> times
+    /// with <paramref name="status"/> and Retry-After: 0 (so a retry waits nothing) before its real page.
+    /// </summary>
+    private static StubHttp ChartWithTransientPage(string failingPage, HttpStatusCode status, int failures)
+    {
+        var failed = 0;
+        return StubHttp.Answering(r =>
+            r.Query("page") == failingPage && failed++ < failures
+                ? new StubResponse(status, string.Empty, new Dictionary<string, string> { ["Retry-After"] = "0" })
+                : r.Query("page") switch
+                {
+                    "1" => new StubResponse(HttpStatusCode.OK, """{"page": 1, "results": [{"id": 603, "title": "The Matrix"}], "total_pages": 2}"""),
+                    "2" => new StubResponse(HttpStatusCode.OK, """{"page": 2, "results": [{"id": 604, "title": "The Matrix Reloaded"}], "total_pages": 2}"""),
+                    _ => null,
+                });
+    }
+
+    private static Task FetchChart(StubHttp api, ExternalListResult result)
+        => TmdbListProvider.FetchPaginatedAsync(api.CreateClient("TmdbList"), "/movie/popular", "k", result, 500, 0, ExternalListItemKind.Movie, CancellationToken.None);
+
+    // A page answered with a transient status (rate limited, or the service briefly unavailable) is asked
+    // for once more: one such answer no longer fails a chart crawl of up to 500 pages.
+    [Theory]
+    [InlineData("1", HttpStatusCode.ServiceUnavailable, new[] { "1", "1", "2" })]
+    [InlineData("1", HttpStatusCode.TooManyRequests, new[] { "1", "1", "2" })]
+    [InlineData("2", HttpStatusCode.ServiceUnavailable, new[] { "1", "2", "2" })]
+    [InlineData("2", HttpStatusCode.TooManyRequests, new[] { "1", "2", "2" })]
+    [InlineData("2", HttpStatusCode.BadGateway, new[] { "1", "2", "2" })]
+    [InlineData("2", HttpStatusCode.GatewayTimeout, new[] { "1", "2", "2" })]
+    public async Task TransientPage_IsAskedForOnceMore(string failingPage, HttpStatusCode status, string[] expectedPages)
+    {
+        var api = ChartWithTransientPage(failingPage, status, failures: 1);
+        var result = new ExternalListResult();
+
+        await FetchChart(api, result);
+
+        Assert.Equal(expectedPages, api.Requests.Select(r => r.Query("page")));
+        Assert.Equal(["603", "604"], result.Entries.Select(e => e.TmdbId));
+    }
+
+    // Only once: a page that answers a transient status again fails the fetch as before.
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    public async Task TransientPageTwice_Throws(HttpStatusCode status)
+    {
+        var api = ChartWithTransientPage("2", status, failures: 2);
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => FetchChart(api, new ExternalListResult()));
+
+        Assert.Equal(["1", "2", "2"], api.Requests.Select(r => r.Query("page")));
+    }
+
+    // A 200 answer without its items, results or parts array is not an empty list, whichever endpoint it is.
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("null")]
+    public async Task FirstAnswerWithoutItsArray_Throws(string body)
+    {
+        var client = StubHttp.Answering(_ => (HttpStatusCode.OK, body)).CreateClient("TmdbList");
+
+        await Assert.ThrowsAnyAsync<System.Text.Json.JsonException>(() => TmdbListProvider.FetchUserListAsync(client, "/list/1", "k", new ExternalListResult(), 0, CancellationToken.None));
+        await Assert.ThrowsAnyAsync<System.Text.Json.JsonException>(() => TmdbListProvider.FetchPaginatedAsync(client, "/movie/popular", "k", new ExternalListResult(), 500, 0, ExternalListItemKind.Movie, CancellationToken.None));
+        await Assert.ThrowsAnyAsync<System.Text.Json.JsonException>(() => TmdbListProvider.FetchCollectionAsync(client, "/collection/10", "k", new ExternalListResult(), 0, CancellationToken.None));
+    }
+
+    // On a later page it used to end the list early, returning the pages before it as the whole list.
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("null")]
+    public async Task LaterPageWithoutItsArray_Throws(string body)
+    {
+        var userList = StubHttp.Answering(r => r.Query("page") == "1"
+            ? new StubResponse(HttpStatusCode.OK, """{"items": [{"id": 550, "title": "Fight Club"}], "total_pages": 2}""")
+            : new StubResponse(HttpStatusCode.OK, body));
+        var chart = StubHttp.Answering(r => r.Query("page") == "1"
+            ? new StubResponse(HttpStatusCode.OK, """{"page": 1, "results": [{"id": 603, "title": "The Matrix"}], "total_pages": 2}""")
+            : new StubResponse(HttpStatusCode.OK, body));
+
+        var ex = await Assert.ThrowsAnyAsync<System.Text.Json.JsonException>(() => TmdbListProvider.FetchUserListAsync(userList.CreateClient("TmdbList"), "/list/1", "k", new ExternalListResult(), 0, CancellationToken.None));
+        await Assert.ThrowsAnyAsync<System.Text.Json.JsonException>(() => TmdbListProvider.FetchPaginatedAsync(chart.CreateClient("TmdbList"), "/movie/popular", "k", new ExternalListResult(), 500, 0, ExternalListItemKind.Movie, CancellationToken.None));
+
+        Assert.Contains("TMDB", ex.Message, StringComparison.Ordinal);
+        Assert.Equal(["1", "2"], userList.Requests.Select(r => r.Query("page")));
+        Assert.Equal(["1", "2"], chart.Requests.Select(r => r.Query("page")));
+    }
+
+    // A list TMDB returns with no items is an empty result, not a failure.
+    [Fact]
+    public async Task FetchUserList_EmptyList_IsAnEmptyResult()
+    {
+        var api = Pages("/list/1", """{"items": [], "total_pages": 1, "total_results": 0}""");
+        var result = new ExternalListResult();
+
+        await TmdbListProvider.FetchUserListAsync(api.CreateClient("TmdbList"), "/list/1", "k", result, 0, CancellationToken.None);
+
+        Assert.Equal(0, result.TotalItems);
+        Assert.Empty(result.Entries);
     }
 
     [Fact]

@@ -79,8 +79,11 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                 throw new HttpRequestException($"ListenBrainz API returned {response.StatusCode} for playlist {mbid}");
             }
 
+            // A response without a playlist is not an empty playlist
             var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            var tracks = JsonSerializer.Deserialize<ListenBrainzPlaylistResponse>(json)?.Playlist?.Tracks ?? [];
+            var playlist = JsonSerializer.Deserialize<ListenBrainzPlaylistResponse>(json)?.Playlist
+                ?? throw new HttpRequestException($"ListenBrainz returned no playlist for {mbid}");
+            var tracks = playlist.Tracks ?? [];
 
             int position = 0;
             foreach (var track in tracks)

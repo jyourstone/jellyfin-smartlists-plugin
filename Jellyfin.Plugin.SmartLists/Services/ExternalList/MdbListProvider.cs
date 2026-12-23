@@ -61,9 +61,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
         }
 
         /// <summary>
-        /// Fetches the list with the given API key. A request that fails is thrown, never returned as an
-        /// empty or shortened list: ExternalListService then leaves the smart lists unchanged and reports
-        /// the URL, where an empty result would empty them (or match the whole library for "not equals").
+        /// Fetches the list with the given API key, under the <see cref="IExternalListProvider.FetchListAsync"/> contract.
         /// </summary>
         internal async Task<ExternalListResult> FetchListAsync(string url, string apiKey, int maxItems, CancellationToken cancellationToken)
         {
@@ -72,8 +70,9 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
             var (username, listname, mediaType) = ParseMdbListUrl(url);
             if (username == null || listname == null)
             {
-                _logger.LogWarning("Could not parse MDBList URL: {Url}. Expected format: https://mdblist.com/lists/{{username}}/{{listname}}, https://mdblist.com/lists/official/{{movies|shows}}/{{listname}} or https://mdblist.com/franchises/{{name}}", url);
-                return result;
+                throw new InvalidOperationException(
+                    "Invalid MDBList URL. Supported formats: https://mdblist.com/lists/{username}/{listname}, " +
+                    "https://mdblist.com/lists/official/{movies|shows}/{listname} or https://mdblist.com/franchises/{name}");
             }
 
             _logger.LogInformation("Fetching external list from MDBList: {Username}/{ListName} (mediatype: {MediaType})", username, listname, mediaType ?? "all");
@@ -123,6 +122,14 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                     {
                         // Try parsing as wrapper object first (newer API format)
                         wrapper = JsonSerializer.Deserialize<MdbListResponse>(json);
+                        ThrowIfError(wrapper?.Error);
+
+                        // Without any of the arrays it is not a list page, not an empty list or the end of one
+                        if (wrapper?.Movies == null && wrapper?.Shows == null && wrapper?.Episodes == null)
+                        {
+                            throw new HttpRequestException("MDBList returned a response without any items list");
+                        }
+
                         AddWrapperItems(wrapper, result, ref position);
                     }
                     catch (JsonException)
@@ -164,15 +171,6 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                 _logger.LogDebug("MDBList fetch cancelled for {Username}/{ListName}", username, listname);
                 throw;
             }
-            catch (HttpRequestException)
-            {
-                // Also on a later page: half a list returned as complete would drop the rest from the smart list
-                throw;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Unexpected error fetching MDBList {Username}/{ListName}", username, listname);
-            }
 
             result.TotalItems = position;
             result.IsComplete = maxItems <= 0 || position < maxItems;
@@ -201,7 +199,9 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
             try
             {
                 var chart = JsonSerializer.Deserialize<MdbListJustWatchChartResponse>(json);
-                foreach (var item in chart?.Results ?? [])
+                ThrowIfError(chart?.Error);
+                var results = chart?.Results ?? throw new HttpRequestException("MDBList returned a chart response without results");
+                foreach (var item in results)
                 {
                     AddItemIds(item, result, ref position, GetItemKind(item.MediaType ?? mediaType));
                 }
@@ -217,6 +217,17 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                 position, mediaType, result.ImdbIds.Count, result.TmdbIds.Count, result.TvdbIds.Count);
 
             return result;
+        }
+
+        /// <summary>
+        /// An error envelope ({"error": "..."}) can come with status 200. It is a failed request, not an empty list.
+        /// </summary>
+        private static void ThrowIfError(string? error)
+        {
+            if (error != null)
+            {
+                throw new HttpRequestException("MDBList returned an error: " + error);
+            }
         }
 
         /// <summary>

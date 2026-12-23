@@ -1,9 +1,11 @@
 using Jellyfin.Plugin.SmartLists.Core.Constants;
 using Jellyfin.Plugin.SmartLists.Core.Enums;
 using Jellyfin.Plugin.SmartLists.Core.Models;
+using Jellyfin.Plugin.SmartLists.Services.ExternalList;
 using Jellyfin.Plugin.SmartLists.Services.Shared;
 using Jellyfin.Plugin.SmartLists.Tests.Support;
 using Jellyfin.Plugin.SmartLists.Utilities;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Jellyfin.Plugin.SmartLists.Tests.Services.Shared;
 
@@ -114,6 +116,140 @@ public sealed class RefreshQueueProcessingTests : IDisposable
         Assert.False(outcome.Success);
         Assert.Equal("Invalid user ID for playlist Now a playlist", outcome.ErrorMessage);
         Assert.Equal(before, _h.FolderSnapshot(collection.Id!));
+    }
+
+    // ----- Warnings belong to the operation that raised them -----
+
+    [Fact]
+    public async Task FailedOperation_ReportsItsWarnings_AndLeavesNoneForTheNextList()
+    {
+        // A playlist without users fails at the queue's own user check
+        var failing = await _h.Playlists.SaveAsync(new SmartPlaylistDto { Id = Guid.NewGuid().ToString("D"), Name = "No users", MediaTypes = [MediaTypes.Movie] });
+        // Deleted after it was queued: skipped, which counts as done
+        var deleted = await _h.SeedPlaylistAsync(_h.AddUser("owner"));
+        var next = Queued(deleted, RefreshOperationType.Refresh);
+        await DeleteAsync(deleted);
+        // What an external list that could not be fetched leaves in a refresh cache while its list is processed
+        _h.Queue.GetOrCreateRefreshCacheForUser(Guid.NewGuid()).Warnings.Add("Failed to fetch external list https://example.com/list");
+
+        var failed = await ProcessAsync(Queued(failing, RefreshOperationType.Refresh));
+        var after = await ProcessAsync(next);
+
+        Assert.False(failed.Success);
+        Assert.Equal("Invalid user ID for playlist No users; Failed to fetch external list https://example.com/list", failed.ErrorMessage);
+        Assert.True(after.Success, after.ErrorMessage);
+        Assert.Null(after.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task SucceededOperation_ReportsItsWarnings_AndLeavesNoneForTheNextList()
+    {
+        // Deleted after they were queued: skipped, which counts as done
+        var owner = _h.AddUser("owner");
+        var warned = await _h.SeedPlaylistAsync(owner);
+        var other = await _h.SeedPlaylistAsync(owner);
+        var first = Queued(warned, RefreshOperationType.Refresh);
+        var next = Queued(other, RefreshOperationType.Refresh);
+        await DeleteAsync(warned);
+        await DeleteAsync(other);
+        // What an external list read only in part leaves in a refresh cache while its list is processed
+        const string warning = "Letterboxd list https://letterboxd.com/dave/list/long/ has more than 50 pages; only the first 50 pages were read";
+        _h.Queue.GetOrCreateRefreshCacheForUser(Guid.NewGuid()).Warnings.Add(warning);
+
+        var succeeded = await ProcessAsync(first);
+        var after = await ProcessAsync(next);
+
+        Assert.True(succeeded.Success);
+        Assert.Equal(warning, succeeded.ErrorMessage);
+        Assert.True(after.Success, after.ErrorMessage);
+        Assert.Null(after.ErrorMessage);
+    }
+
+    // ----- External lists are fetched once per run, for every user -----
+
+    private const string Up = "https://example.test/list/up";
+    private const string Down = "https://example.test/list/down";
+
+    /// <summary>Counts its fetches; the <see cref="Down"/> URL fails with a DNS error.</summary>
+    private sealed class CountingProvider : IExternalListProvider
+    {
+        public int Calls { get; private set; }
+
+        public bool CanHandle(string url) => true;
+
+        public Task<ExternalListResult> FetchListAsync(string url, CancellationToken cancellationToken, int maxItems = 0)
+        {
+            Calls++;
+            return url == Down
+                ? throw new HttpRequestException("Name or service not known")
+                : Task.FromResult(new ExternalListResult());
+        }
+    }
+
+    // A playlist shared by several users is filtered with one refresh cache per user. Its external list is
+    // fetched for the first user only, so every user's copy is built from the same fetch.
+    [Fact]
+    public async Task ExternalList_IsFetchedOncePerRun_ForEveryUser()
+    {
+        var provider = new CountingProvider();
+        var service = new ExternalListService([provider], NullLogger<ExternalListService>.Instance);
+        var forA = _h.Queue.GetOrCreateRefreshCacheForUser(Guid.NewGuid());
+        var forB = _h.Queue.GetOrCreateRefreshCacheForUser(Guid.NewGuid());
+
+        Assert.Empty(await service.PreFetchListsAsync([Up], forA, CancellationToken.None));
+        Assert.Empty(await service.PreFetchListsAsync([Up], forB, CancellationToken.None));
+
+        Assert.Equal(1, provider.Calls);
+        Assert.Same(forA.ExternalListData[Up], forB.ExternalListData[Up]);
+    }
+
+    // A list whose fetch failed for the first user is failed for the next user too, with why, and is not
+    // asked for again: it cannot work for one user's copy and fail for another's.
+    [Fact]
+    public async Task ExternalListThatFailed_IsFailedForEveryUser_WithoutFetchingAgain()
+    {
+        var provider = new CountingProvider();
+        var service = new ExternalListService([provider], NullLogger<ExternalListService>.Instance);
+        var forA = _h.Queue.GetOrCreateRefreshCacheForUser(Guid.NewGuid());
+        var forB = _h.Queue.GetOrCreateRefreshCacheForUser(Guid.NewGuid());
+
+        Assert.Equal([Down], await service.PreFetchListsAsync([Down], forA, CancellationToken.None));
+        Assert.Equal([Down], await service.PreFetchListsAsync([Down], forB, CancellationToken.None));
+
+        Assert.Equal(1, provider.Calls);
+        Assert.Contains("Name or service not known", Assert.Single(forB.Warnings), StringComparison.Ordinal);
+    }
+
+    // When the queue runs empty it drops its caches, the fetched lists with them: the next run fetches every
+    // list again, the ones that failed included. Kept, they would never be fetched again until a restart.
+    [Fact]
+    public async Task ExternalLists_AreFetchedAgainInTheNextRun()
+    {
+        var provider = new CountingProvider();
+        var service = new ExternalListService([provider], NullLogger<ExternalListService>.Instance);
+        var user = Guid.NewGuid();
+        await service.PreFetchListsAsync([Up, Down], _h.Queue.GetOrCreateRefreshCacheForUser(user), CancellationToken.None);
+
+        _h.Queue.ClearCache();
+        var nextRun = _h.Queue.GetOrCreateRefreshCacheForUser(user);
+
+        Assert.Equal([Down], await service.PreFetchListsAsync([Up, Down], nextRun, CancellationToken.None));
+        Assert.Equal(4, provider.Calls);
+    }
+
+    // The caches are also dropped when the plugin shuts down, possibly with a refresh still running. That
+    // refresh keeps what it fetched: emptied under it, a list it filters later would match nothing.
+    [Fact]
+    public async Task DroppingTheCaches_LeavesARefreshInProgress_WhatItFetched()
+    {
+        var service = new ExternalListService([new CountingProvider()], NullLogger<ExternalListService>.Instance);
+        var inProgress = _h.Queue.GetOrCreateRefreshCacheForUser(Guid.NewGuid());
+        await service.PreFetchListsAsync([Up, Down], inProgress, CancellationToken.None);
+
+        _h.Queue.ClearCache();
+
+        Assert.True(inProgress.ExternalListData.ContainsKey(Up));
+        Assert.True(inProgress.FailedExternalLists.ContainsKey(Down));
     }
 
     // ----- Config unreadable when it is processed -----

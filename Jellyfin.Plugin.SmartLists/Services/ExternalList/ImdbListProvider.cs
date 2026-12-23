@@ -95,7 +95,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
             if (listMatch.Success)
             {
                 var listId = listMatch.Groups[1].Value;
-                return await FetchUserListAsync(listId, url, maxItems, cancellationToken).ConfigureAwait(false);
+                return await FetchUserListAsync(listId, maxItems, cancellationToken).ConfigureAwait(false);
             }
 
             throw new InvalidOperationException(
@@ -389,7 +389,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
             };
         }
 
-        private async Task<ExternalListResult> FetchUserListAsync(string listId, string url, int maxItems, CancellationToken cancellationToken)
+        private async Task<ExternalListResult> FetchUserListAsync(string listId, int maxItems, CancellationToken cancellationToken)
         {
             var result = new ExternalListResult();
             int position = 0;
@@ -411,11 +411,11 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
 
                 using var json = await SendGraphQlAsync(query, cancellationToken).ConfigureAwait(false);
 
+                // A list IMDb does not return is a failed fetch, not an empty list
                 var listData = json.RootElement.GetProperty("data").GetProperty("list");
                 if (listData.ValueKind == JsonValueKind.Null)
                 {
-                    _logger.LogWarning("IMDb list not found or is private: {Url}", url);
-                    break;
+                    throw new HttpRequestException("IMDb list " + listId + " was not found or is private");
                 }
 
                 var items = listData.GetProperty("items");

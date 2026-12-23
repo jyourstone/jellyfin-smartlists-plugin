@@ -69,10 +69,8 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
 
             foreach (var url in urlList)
             {
-                if (cancellationToken.IsCancellationRequested)
-                {
-                    break;
-                }
+                // Throw rather than stop: the lists not fetched yet are not marked failed, so the caller must not filter with them
+                cancellationToken.ThrowIfCancellationRequested();
 
                 // Skip if already cached with a sufficient result.
                 // A complete result is always sufficient. A partial result is sufficient only
@@ -82,6 +80,18 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                     if (existing.IsComplete || (maxItems > 0 && existing.TotalItems >= maxItems))
                     {
                         _logger.LogDebug("External list already cached: {Url} (complete: {IsComplete}, items: {Count})", url, existing.IsComplete, existing.TotalItems);
+
+                        // Failed for an earlier list in this drain: the list refreshed now is told why as well
+                        if (cache.FailedExternalLists.TryGetValue(url, out var failure))
+                        {
+                            cache.Warnings.Add(failure);
+                        }
+                        else if (existing.Warning != null)
+                        {
+                            // Fetched with a warning (only the first pages read, say): every list using it is told
+                            cache.Warnings.Add(existing.Warning);
+                        }
+
                         continue;
                     }
 
@@ -92,10 +102,12 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                 var provider = _providers.FirstOrDefault(p => p.CanHandle(url));
                 if (provider == null)
                 {
+                    // A failed list too: a Scrob URL stops matching when the server URL setting is cleared or changed
                     var msg = "No external list provider found for URL: " + url;
                     _logger.LogWarning("{Warning}", msg);
                     cache.Warnings.Add(msg);
                     cache.ExternalListData[url] = new ExternalListResult();
+                    cache.FailedExternalLists[url] = msg;
                     continue;
                 }
 
@@ -106,9 +118,17 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                     cache.FailedExternalLists.TryRemove(url, out _);
                     _snapshots[url] = new ExternalListSnapshot(result, DateTime.UtcNow);
                     _logger.LogDebug("Cached external list {Url}: {Count} items (complete: {IsComplete})", url, result.TotalItems, result.IsComplete);
+
+                    // Used as fetched, but the refresh says what the provider reported (only the first pages read, say)
+                    if (result.Warning != null)
+                    {
+                        _logger.LogWarning("{Warning}", result.Warning);
+                        cache.Warnings.Add(result.Warning);
+                    }
                 }
-                catch (OperationCanceledException)
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
+                    // Only a cancelled refresh: an HttpClient timeout is also a TaskCanceledException, and is a failed fetch
                     _logger.LogDebug("External list fetch cancelled for {Url}", url);
                     throw;
                 }
@@ -118,7 +138,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                     _logger.LogWarning(ex, "Failed to fetch external list: {Url}. Lists using it are left unchanged this refresh.", url);
                     cache.Warnings.Add(msg);
                     cache.ExternalListData[url] = new ExternalListResult();
-                    cache.FailedExternalLists[url] = 0;
+                    cache.FailedExternalLists[url] = msg;
                 }
             }
 
