@@ -132,6 +132,20 @@ namespace Jellyfin.Plugin.SmartLists.Services.Playlists
                 smartPlaylist.JellyfinPlaylistId = null;
             }
 
+            // Sharing rules every writer gets, the user page included. A playlist for several users, or for all
+            // users, is never public: its refresh would open every user's Jellyfin playlist to everyone.
+            if (smartPlaylist.AllUsers || smartPlaylist.UserPlaylists is { Count: > 1 })
+            {
+                smartPlaylist.Public = false;
+            }
+
+            // Letting the listed users manage it applies only to several named users. A stored on that outlived
+            // that shape would come back ticked, unasked, once users are added again.
+            if (smartPlaylist.ListedUsersCanManage == true && (smartPlaylist.AllUsers || smartPlaylist.UserPlaylists is not { Count: > 1 }))
+            {
+                smartPlaylist.ListedUsersCanManage = false;
+            }
+
             // Validate ID is a valid GUID to prevent path injection
             if (string.IsNullOrWhiteSpace(smartPlaylist.Id) || !Guid.TryParse(smartPlaylist.Id, out var parsedId) || parsedId == Guid.Empty)
             {

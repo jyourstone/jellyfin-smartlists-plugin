@@ -486,6 +486,10 @@
                 });
                 // Only set Public for single-user playlists (all-user and multi-user playlists are always private)
                 playlistDto.Public = (!allUsers && userIds.length === 1) ? isPublic : false;
+                // Only for several named users, where the admin form shows it (left out, an edit keeps the stored value)
+                if (userIds.length > 1) {
+                    playlistDto.ListedUsersCanManage = SmartLists.getElementChecked(page, '#playlistListedUsersCanManage', false);
+                }
             }
 
             // Add similarity comparison fields if specified
@@ -749,6 +753,10 @@
         if (playlist.GroupIntoCollections) {
             chips.push('Group into collections');
         }
+        // Off is the default, for old and new playlists; the user page has no switch to show
+        if (!SmartLists.IS_USER_PAGE && SmartLists.isSharedPlaylist(playlist) && SmartLists.listedUsersCanManage(playlist)) {
+            chips.push('Users can manage');
+        }
         if (playlist.SortTitle || playlist.Overview || playlist.Favorite === true || playlist.Favorite === false ||
             (playlist.Tags && playlist.Tags.length > 0)) {
             chips.push('Metadata');
@@ -767,6 +775,17 @@
         if (chips.length > 0) {
             SmartLists.toggleAdvancedOptions(page, true);
         }
+    };
+
+    // A playlist for several named users: the only kind "Listed users can manage" applies to
+    SmartLists.isSharedPlaylist = function (playlist) {
+        return !playlist.AllUsers && Array.isArray(playlist.UserPlaylists) && playlist.UserPlaylists.length > 1;
+    };
+
+    // Whether the listed users may manage the playlist from their user page: only when it is
+    // true, as the server reads it. A playlist saved before the option existed has no value: off.
+    SmartLists.listedUsersCanManage = function (playlist) {
+        return playlist.ListedUsersCanManage === true;
     };
 
     // Shared by editPlaylist and clonePlaylist: stash the list's user selection
@@ -978,6 +997,24 @@
         // Only set public for playlists
         if (!isCollection) {
             SmartLists.setElementChecked(page, '#playlistIsPublic', playlist.Public || false);
+            // A playlist for several users is never public. The admin page hides the checkbox by the user
+            // selection; the user page has none, so it shows or hides it (and its heading) here, for every list.
+            // Only while such a playlist is edited: a copy of one belongs to the user alone
+            if (SmartLists.IS_USER_PAGE) {
+                const shared = editMode && SmartLists.isSharedPlaylist(playlist);
+                ['#sharingSectionTitle', '#publicCheckboxContainer'].forEach(function (selector) {
+                    const element = page.querySelector(selector);
+                    if (element) {
+                        element.style.display = shared ? 'none' : '';
+                    }
+                });
+            }
+        }
+        // A saved list's value, as the server reads it, and unticked for a collection, so converting it to a
+        // playlist does not send the previous list's tick. A template has no users and leaves the switch as it
+        // is, like the users it goes with (the admin page only: the user page has no switch)
+        if (hasUserInfo) {
+            SmartLists.setElementChecked(page, '#playlistListedUsersCanManage', !isCollection && SmartLists.listedUsersCanManage(playlist));
         }
 
         SmartLists.setElementChecked(page, '#playlistIsEnabled', playlist.Enabled !== false); // Default to true for backward compatibility
@@ -2295,6 +2332,13 @@
                 '</tr>' :
                 ''
             ) +
+            (!isUserPage && SmartLists.isSharedPlaylist(playlist) ?
+                '<tr style="border-bottom: 1px solid var(--jf-palette-divider);">' +
+                '<td style="padding: 0.5em 0.75em; font-weight: bold; opacity: 0.8; width: 40%; border-right: 1px solid var(--jf-palette-divider);">Listed users can manage</td>' +
+                '<td style="padding: 0.5em 0.75em; ">' + (SmartLists.listedUsersCanManage(playlist) ? 'Yes, on their user page' : 'No, administrators only') + '</td>' +
+                '</tr>' :
+                ''
+            ) +
             // Hide Created By property on user pages
             (!isUserPage ?
                 '<tr style="border-bottom: 1px solid var(--jf-palette-divider);">' +
@@ -2492,16 +2536,6 @@
             if (!Array.isArray(processedPlaylists)) {
                 console.warn('API returned non-array playlists data, converting to empty array');
                 processedPlaylists = [];
-            }
-
-            // On user pages, filter out multi-user playlists to prevent users from
-            // editing playlists that would affect other users
-            if (SmartLists.IS_USER_PAGE) {
-                processedPlaylists = processedPlaylists.filter(function (playlist) {
-                    // Only show playlists that have 0 or 1 user
-                    // Multi-user playlists (created by admins) should only be visible/editable by admins
-                    return !playlist.AllUsers && (!playlist.UserPlaylists || playlist.UserPlaylists.length <= 1);
-                });
             }
 
             // Store playlists data for filtering

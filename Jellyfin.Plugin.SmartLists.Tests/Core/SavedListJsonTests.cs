@@ -155,6 +155,7 @@ public class SavedListJsonTests
             MediaTypes = [MediaTypes.Audio],
             AllUsers = true,
             UserPlaylists = [new SmartPlaylistDto.UserPlaylistMapping { UserId = Guid.NewGuid().ToString("N"), JellyfinPlaylistId = "abc" }],
+            ListedUsersCanManage = true,
         };
 
         var json = JsonSerializer.Serialize(playlist, Options);
@@ -162,6 +163,7 @@ public class SavedListJsonTests
 
         Assert.Equal(json, JsonSerializer.Serialize<SmartListDto>(read, Options));
         Assert.Equal("abc", Assert.Single(read.UserPlaylists!).JellyfinPlaylistId);
+        Assert.True(read.ListedUsersCanManage);
     }
 
     [Fact]
@@ -184,6 +186,34 @@ public class SavedListJsonTests
         Assert.Equal((id, SmartListType.Playlist), (playlist.Id, playlist.Type));
         Assert.Empty(collections);
         Assert.Equal(0, skipped);
+    }
+
+    // ---- ListedUsersCanManage ----------------------------------------------------------------------------
+
+    /// <summary>
+    /// A playlist saved before the option existed has no value, which counts as off. Loading and saving it keeps the
+    /// file as it was: no value is left out, not written as one.
+    /// </summary>
+    [Fact]
+    public async Task ListedUsersCanManage_MissingFromAFile_LoadsAsNoValue_AndIsNotWrittenBack()
+    {
+        using var data = new TempDataFolder();
+        var id = Guid.NewGuid().ToString();
+        data.Write(
+            "smartlists/" + id + "/config.json",
+            "{ \"Type\": \"Playlist\", \"Id\": \"" + id + "\", \"Name\": \"Shared\", \"MediaTypes\": [\"Movie\"],"
+            + " \"UserPlaylists\": [ { \"UserId\": \"" + Guid.NewGuid().ToString("N") + "\" }, { \"UserId\": \"" + Guid.NewGuid().ToString("N") + "\" } ] }");
+        var fileSystem = new SmartListFileSystem(data.Paths);
+
+        var playlist = Assert.Single((await fileSystem.GetAllSmartListsAsync()).Playlists);
+        Assert.Null(playlist.ListedUsersCanManage);
+
+        playlist.Name = "Renamed";
+        await new Jellyfin.Plugin.SmartLists.Services.Playlists.PlaylistStore(fileSystem).SaveAsync(playlist);
+
+        var saved = File.ReadAllText(data.PathOf("smartlists/" + id + "/config.json"));
+        Assert.Contains("Renamed", saved);
+        Assert.DoesNotContain("ListedUsersCanManage", saved);
     }
 
     // ---- Legacy fields -----------------------------------------------------------------------------------

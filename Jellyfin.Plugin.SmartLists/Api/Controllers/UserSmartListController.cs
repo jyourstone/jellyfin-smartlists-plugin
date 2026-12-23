@@ -215,6 +215,8 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                         JellyfinPlaylistId = null
                     }
                 ];
+                // Only the admin page decides it, and a new playlist starts with it off
+                list.ListedUsersCanManage = false;
 
                 // Validate required fields (after input validation)
                 if (string.IsNullOrWhiteSpace(list.Name))
@@ -429,10 +431,18 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
 
         /// <summary>
         /// Checks if a user is associated with a playlist (handles both old UserId and new UserPlaylists formats).
+        /// All-users playlists, and playlists for several users unless the admin let them manage it, are
+        /// nobody's on the user page.
         /// </summary>
         private static bool IsUserInPlaylist(SmartPlaylistDto playlist, string normalizedUserId)
         {
             if (playlist.AllUsers)
+            {
+                return false;
+            }
+
+            // Only a stored true lets them; a playlist saved before the option existed has no value and stays off
+            if (playlist.UserPlaylists is { Count: > 1 } && playlist.ListedUsersCanManage != true)
             {
                 return false;
             }
@@ -1134,6 +1144,7 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                 if (list is SmartPlaylistDto requestedPlaylist)
                 {
                     requestedPlaylist.AllUsers = false;
+                    requestedPlaylist.ListedUsersCanManage = null;
                 }
 
                 if (await RefuseUnlessOwnedAsync(id).ConfigureAwait(false) is { } refusal)
@@ -1203,11 +1214,8 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                         playlistDto.CustomImages = new Dictionary<string, string>(existingPlaylist.CustomImages);
                     }
 
-                    // Preserve creator information if not already set
-                    if (string.IsNullOrEmpty(playlistDto.CreatedByUserId) && !string.IsNullOrEmpty(existingPlaylist.CreatedByUserId))
-                    {
-                        playlistDto.CreatedByUserId = existingPlaylist.CreatedByUserId;
-                    }
+                    // Who created it stays as stored: an edit from the user page cannot name another creator
+                    playlistDto.CreatedByUserId = existingPlaylist.CreatedByUserId;
 
                     // Validate the updated playlist
                     var validationResult = ValidateSmartList(playlistDto);
@@ -1227,8 +1235,13 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
 
                     // Save updated playlist against the latest stored copy: an edit that did not wait for the
                     // queue can land just after a refresh of this list finished, and the custom images belong
-                    // to the image endpoints
-                    if (await playlistStore.SaveExistingAsync(playlistDto, stored => RefreshWriteBack.CopyToEdit(stored, playlistDto, processingLock != null)) == null)
+                    // to the image endpoints. So does whether the listed users may manage it, which only the
+                    // admin page decides: one who switched it off during this edit is not undone.
+                    if (await playlistStore.SaveExistingAsync(playlistDto, stored =>
+                        {
+                            RefreshWriteBack.CopyToEdit(stored, playlistDto, processingLock != null);
+                            RefreshWriteBack.KeepListedUsersCanManage(stored, playlistDto);
+                        }) == null)
                     {
                         // Deleted or converted by another request while this edit was being saved
                         return NotFound(new { message = "Smart playlist not found" });
@@ -1303,11 +1316,8 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                         collectionDto.DateCreated = existingCollection.DateCreated;
                     }
                     
-                    // Preserve creator information if not already set
-                    if (string.IsNullOrEmpty(collectionDto.CreatedByUserId) && !string.IsNullOrEmpty(existingCollection.CreatedByUserId))
-                    {
-                        collectionDto.CreatedByUserId = existingCollection.CreatedByUserId;
-                    }
+                    // Who created it stays as stored: an edit from the user page cannot name another creator
+                    collectionDto.CreatedByUserId = existingCollection.CreatedByUserId;
 
                     // Preserve existing CustomImages from the stored collection
                     // (images are managed separately via upload/delete endpoints)
@@ -1642,11 +1652,8 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                 collectionDto.CustomImages = new Dictionary<string, string>(existingPlaylist.CustomImages);
             }
 
-            // Preserve creator information
-            if (string.IsNullOrEmpty(collectionDto.CreatedByUserId) && !string.IsNullOrEmpty(existingPlaylist.CreatedByUserId))
-            {
-                collectionDto.CreatedByUserId = existingPlaylist.CreatedByUserId;
-            }
+            // Who created it stays as stored: an edit from the user page cannot name another creator
+            collectionDto.CreatedByUserId = existingPlaylist.CreatedByUserId;
 
             // Validate the collection
             var conversionValidationResult = ValidateSmartList(collectionDto);
@@ -1764,6 +1771,7 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                 }
             ];
             playlistDto.UserId = normalizedUserId; // For backwards compatibility
+            playlistDto.ListedUsersCanManage = false; // A new playlist; only the admin page decides it
             
             // Preserve original creation timestamp
             if (existingCollection.DateCreated.HasValue)
@@ -1777,11 +1785,8 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                 playlistDto.CustomImages = new Dictionary<string, string>(existingCollection.CustomImages);
             }
 
-            // Preserve creator information
-            if (string.IsNullOrEmpty(playlistDto.CreatedByUserId) && !string.IsNullOrEmpty(existingCollection.CreatedByUserId))
-            {
-                playlistDto.CreatedByUserId = existingCollection.CreatedByUserId;
-            }
+            // Who created it stays as stored: an edit from the user page cannot name another creator
+            playlistDto.CreatedByUserId = existingCollection.CreatedByUserId;
 
             // Validate the playlist
             var playlistConversionValidationResult = ValidateSmartList(playlistDto);

@@ -15,6 +15,10 @@ itself (`v10.10.10.0-rc3`), which is the scheme used before the number moved int
 
 ## Unreleased
 
+**Features**
+
+- A playlist for several users has a new **Listed users can manage this playlist** option. Turned on, any of those users can edit, refresh, disable, convert or delete it from their user page. It is off by default, also for playlists created before: those playlists stay off the user page and only administrators manage them, and requests their users send to the plugin's API directly are now refused too. Each user still gets their playlist either way ([Letting the Listed Users Manage the Playlist](../user-guide/user-selection.md#letting-the-listed-users-manage-the-playlist)).
+
 **Bug Fixes**
 
 - On the user page, a collection converted into a playlist could be saved as a playlist for all users if the request asked for it. The converted playlist now always belongs only to the user who converted it.
@@ -22,6 +26,7 @@ itself (`v10.10.10.0-rc3`), which is the scheme used before the number moved int
 - "Refresh all" on the user page also queued disabled lists. It now skips them, and its message says how many lists were queued and how many were skipped.
 - The media type filter on Manage Lists was missing Album (Music), Collection and Playlist, so lists of those types could not be filtered for.
 - A rule on Actor Roles showed as "ActorRoles" on list cards. It now reads "People (Actor Roles)".
+- An edit from the user page could change who a list was recorded as created by. It now keeps the stored creator.
 - SVG files are no longer accepted as cover images, since an SVG can carry a script that runs when its image link is opened. Covers already stored as SVG still display.
 - The Status page showed a refresh's message without escaping quotation marks, so text in it (a list name, for example) could alter the page's markup. The message is now escaped.
 - A warning raised while a list was refreshed (why an external list could not be fetched, for example) stayed behind when that refresh failed, and showed up on the next list that refreshed successfully. It now stays with the list it belongs to, and a refresh that fails shows the reason in its message.

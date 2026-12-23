@@ -61,7 +61,10 @@ public class DtoMapperTests
         Assert.Null(playlist.HideWhenEmpty);
     }
 
-    /// <summary>The new playlist is not anyone's yet: no Jellyfin playlist, not public, not for all users, no user mappings.</summary>
+    /// <summary>
+    /// The new playlist is not anyone's yet: no Jellyfin playlist, not public, not for all users, no user mappings,
+    /// and no say on whether listed users may manage it (the caller that saves it decides).
+    /// </summary>
     [Fact]
     public void CollectionToPlaylist_StartsWithoutPlaylistState()
     {
@@ -71,6 +74,7 @@ public class DtoMapperTests
         Assert.False(playlist.Public);
         Assert.False(playlist.AllUsers);
         Assert.Null(playlist.UserPlaylists);
+        Assert.Null(playlist.ListedUsersCanManage);
     }
 
     [Fact]

@@ -11,7 +11,8 @@ namespace Jellyfin.Plugin.SmartLists.Tests.Services.Shared;
 
 /// <summary>
 /// The stores against real files in a temp folder: <c>UpdateAsync</c> works on the latest stored copy,
-/// and saves of one list do not collide on its shared config.json.tmp.
+/// saves of one list do not collide on its shared config.json.tmp, and every playlist save keeps the
+/// sharing rules whoever the writer is.
 /// </summary>
 public sealed class SmartListStoreUpdateTests : IDisposable
 {
@@ -210,5 +211,59 @@ public sealed class SmartListStoreUpdateTests : IDisposable
                 : store.UpdateAsync(id, latest => latest.ItemCount = i))));
 
         Assert.NotNull(await store.GetByIdAsync(id));
+    }
+
+    /// <summary>
+    /// Only a playlist for one named user can be public: one for several users, or for all users, is stored private
+    /// whatever the writer sent, or its next refresh would open every member's Jellyfin playlist to everyone.
+    /// </summary>
+    [Theory]
+    [InlineData(1, false, true)]
+    [InlineData(2, false, false)]
+    [InlineData(1, true, false)]
+    [InlineData(2, true, false)]
+    public async Task SavingAPlaylist_KeepsItPublic_OnlyForOneNamedUser(int userCount, bool allUsers, bool expected)
+    {
+        var store = new PlaylistStore(_fileSystem);
+        var id = Guid.NewGuid();
+        var playlist = NewPlaylist(id, userCount);
+        playlist.AllUsers = allUsers;
+        playlist.Public = true;
+
+        await store.SaveAsync(playlist);
+
+        Assert.Equal(expected, (await store.GetByIdAsync(id))!.Public);
+    }
+
+    /// <summary>
+    /// "Listed users can manage" applies only to a playlist for several named users: a stored on does not outlive that
+    /// shape, so adding users later does not grant it again unasked. Off and no value (saved before the option existed)
+    /// are kept as they are.
+    /// </summary>
+    [Theory]
+    [InlineData(2, false, true, true)]
+    [InlineData(1, false, true, false)]
+    [InlineData(2, true, true, false)]
+    [InlineData(1, true, true, false)]
+    [InlineData(2, false, false, false)]
+    [InlineData(1, false, null, null)]
+    public async Task SavingAPlaylist_KeepsListedUsersCanManageOn_OnlyForSeveralNamedUsers(int userCount, bool allUsers, bool? saved, bool? expected)
+    {
+        var store = new PlaylistStore(_fileSystem);
+        var id = Guid.NewGuid();
+        var playlist = NewPlaylist(id, userCount);
+        playlist.AllUsers = allUsers;
+        playlist.ListedUsersCanManage = saved;
+
+        await store.SaveAsync(playlist);
+
+        Assert.Equal(expected, (await store.GetByIdAsync(id))!.ListedUsersCanManage);
+    }
+
+    private static SmartPlaylistDto NewPlaylist(Guid id, int userCount)
+    {
+        var playlist = NewPlaylist(id);
+        playlist.UserPlaylists = [.. Enumerable.Range(0, userCount).Select(_ => new SmartPlaylistDto.UserPlaylistMapping { UserId = Guid.NewGuid().ToString("N") })];
+        return playlist;
     }
 }

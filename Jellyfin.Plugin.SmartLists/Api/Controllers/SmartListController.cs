@@ -460,8 +460,6 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                     return false;
                 }
 
-                playlist.Public = false;
-                logger.LogDebug("All-users playlist detected ({UserCount} users), setting Public=false", playlist.UserPlaylists.Count);
                 return true;
             }
 
@@ -508,13 +506,7 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                 return false;
             }
 
-            // Set Public = false for multi-user playlists (multi-user playlists are always private)
-            if (playlist.UserPlaylists.Count > 1)
-            {
-                playlist.Public = false;
-                logger.LogDebug("Multi-user playlist detected ({UserCount} users), setting Public=false", playlist.UserPlaylists.Count);
-            }
-
+            // A playlist for several users, or for all users, is stored private by the playlist store
             return true;
         }
 
@@ -1793,6 +1785,10 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
                     playlist.CreatedByUserId = existingPlaylist.CreatedByUserId;
                 }
 
+                // A client that does not send the option keeps the stored one (no value stays no value). The
+                // save takes it from the latest stored copy, so a switch-off saved meanwhile is not undone
+                var keepsStoredManageOption = playlist.ListedUsersCanManage == null;
+
                 // JellyfinPlaylistId is already set above from first user's mapping
 
                 // Preserve statistics from existing playlist to avoid N/A display until refresh completes
@@ -1818,7 +1814,14 @@ namespace Jellyfin.Plugin.SmartLists.Api.Controllers
 
                 // Saved against the latest stored copy: an edit that did not wait for the queue can land just
                 // after a refresh of this list finished, and the custom images belong to the image endpoints
-                var updatedPlaylist = await playlistStore.SaveExistingAsync(playlist, stored => RefreshWriteBack.CopyToEdit(stored, playlist, deletesJellyfinItems));
+                var updatedPlaylist = await playlistStore.SaveExistingAsync(playlist, stored =>
+                {
+                    RefreshWriteBack.CopyToEdit(stored, playlist, deletesJellyfinItems);
+                    if (keepsStoredManageOption)
+                    {
+                        RefreshWriteBack.KeepListedUsersCanManage(stored, playlist);
+                    }
+                });
                 if (updatedPlaylist == null)
                 {
                     // Deleted or converted by another request while this edit was being saved

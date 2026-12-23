@@ -2237,7 +2237,14 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
                 {
                     _logger.LogInformation("Visibility schedule: Enabling playlist '{Name}'", playlist.Name);
                     playlist.Enabled = true;
-                    await _playlistStore.SaveAsync(playlist).ConfigureAwait(false);
+
+                    // This copy was read when the pass began: what only the admin page decides comes from the
+                    // latest stored one
+                    if (await _playlistStore.SaveExistingAsync(playlist, stored => RefreshWriteBack.KeepListedUsersCanManage(stored, playlist)).ConfigureAwait(false) == null)
+                    {
+                        _logger.LogDebug("Visibility schedule: playlist '{Name}' was deleted or converted meanwhile", playlist.Name);
+                        return;
+                    }
 
                     // Enqueue refresh when enabling (same as manual enable)
                     try
@@ -2280,7 +2287,8 @@ namespace Jellyfin.Plugin.SmartLists.Services.Shared
                     // Disable (same as manual disable)
                     playlist.Enabled = false;
 
-                    await _playlistStore.SaveAsync(playlist).ConfigureAwait(false);
+                    // As for enabling: what only the admin page decides comes from the latest stored copy
+                    await _playlistStore.SaveExistingAsync(playlist, stored => RefreshWriteBack.KeepListedUsersCanManage(stored, playlist)).ConfigureAwait(false);
                 }
             }
             catch (Exception ex)

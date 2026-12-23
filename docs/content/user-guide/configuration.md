@@ -216,6 +216,7 @@ The remaining fields live inside the collapsed **More options** section, grouped
   - Set visibility schedules (see [Visibility Scheduling](auto-refresh.md#visibility-scheduling))
 - **Sharing**
   - Decide if the list should be public or private (playlists only - collections are always server-wide)
+  - Let the users of a playlist for several users manage it from their user page (admin page only, see [Letting the Listed Users Manage the Playlist](user-selection.md#letting-the-listed-users-manage-the-playlist))
 - **Presentation**
   - Upload custom images and set metadata such as sort title, overview, tags and favorite (see [Custom Images](#custom-images) and [Metadata](#metadata) above)
   - Replace matched items with the collections that contain them (collections only, see [Group results into collections](media-types.md#group-into-collections))
@@ -239,7 +240,7 @@ View and edit your smart playlists and collections:
 !!! info "User Page Differences"
     On the **User Page**, you can only see and manage lists you own. Admins can see and manage all lists server-wide.
     
-    Additionally, **multi-user and all-user playlists are hidden** from the user page. When an admin creates a playlist with multiple users selected, or with **All users** enabled, those playlists will not appear in the manage tab for regular users. This prevents users from accidentally editing playlists that would affect other users. These playlists can only be viewed and managed by administrators.
+    Additionally, **all-user playlists are hidden** from the user page, and so are playlists for several users unless an admin turned on **Listed users can manage this playlist** for them (see [Letting the Listed Users Manage the Playlist](user-selection.md#letting-the-listed-users-manage-the-playlist)). This prevents users from editing playlists that would affect other users. Hidden playlists can only be viewed and managed by administrators.
 
 ### 3. Status
 

@@ -215,6 +215,27 @@ public class RefreshWriteBackTests
         Assert.Equal("primary.jpg", edited.CustomImages!["Primary"]);
     }
 
+    // Whether the listed users may manage a playlist is decided on the admin page only. A copy read a while
+    // ago (an edit that left the option out, a scheduled job) takes it from the latest stored copy, so a
+    // switch-off saved in between is not undone, and neither is a switch-on.
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, null)]
+    [InlineData(false, true)]
+    [InlineData(null, true)]
+    public void KeepListedUsersCanManage_TakesTheLatestStoredValue(bool? copyHas, bool? storedHas)
+    {
+        var stored = Playlist((UserA, null), (UserB, null));
+        stored.ListedUsersCanManage = storedHas;
+        var copy = Playlist((UserA, null), (UserB, null));
+        copy.ListedUsersCanManage = copyHas;
+
+        RefreshWriteBack.KeepListedUsersCanManage(stored, copy);
+
+        Assert.Equal(storedHas, copy.ListedUsersCanManage);
+        Assert.Equal(storedHas, stored.ListedUsersCanManage);
+    }
+
     [Fact]
     public void CustomImages_SetAndRemove_KeepNoEmptyMap()
     {

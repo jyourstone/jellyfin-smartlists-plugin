@@ -80,7 +80,8 @@ namespace Jellyfin.Plugin.SmartLists.Utilities
                 JellyfinPlaylistId = null,
                 Public = false,
                 AllUsers = false,
-                UserPlaylists = null
+                UserPlaylists = null,
+                ListedUsersCanManage = null
             };
             
             return target;
