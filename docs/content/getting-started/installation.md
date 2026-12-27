@@ -59,6 +59,8 @@ Want to test the latest features before they're officially released? You can try
 https://raw.githubusercontent.com/jyourstone/jellyfin-plugin-manifest/unstable/manifest.json
 ```
 
+Add it as a second repository and keep the stable one: Jellyfin offers whichever version is newest, and the unstable manifest only lists RCs, so you need both to also get the stable releases.
+
 !!! warning "RC Releases"
     RC releases are pre-release versions that may contain bugs or incomplete features. Use at your own risk and consider backing up your smart list configurations before upgrading.
 
