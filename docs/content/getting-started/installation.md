@@ -61,6 +61,8 @@ https://raw.githubusercontent.com/jyourstone/jellyfin-plugin-manifest/unstable/m
 
 Add it as a second repository and keep the stable one: Jellyfin offers whichever version is newest, and the unstable manifest only lists RCs, so you need both to also get the stable releases.
 
+Install the update and restart Jellyfin before trying anything new: the Plugins page shows the new version right away, but the old one keeps running until the restart.
+
 !!! warning "RC Releases"
     RC releases are pre-release versions that may contain bugs or incomplete features. Use at your own risk and consider backing up your smart list configurations before upgrading.
 
