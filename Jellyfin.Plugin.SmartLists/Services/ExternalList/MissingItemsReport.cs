@@ -28,21 +28,21 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
         /// <returns>One entry per ExternalList "Equal" rule URL, in rule order.</returns>
         internal static List<MissingItemsListDto> Build(SmartListDto list, ExternalListService externalListService, ILibraryManager libraryManager)
         {
-            var snapshots = FieldRequirements.Analyze(list.ExpressionSets).IncludedExternalListUrls
+            var states = FieldRequirements.Analyze(list.ExpressionSets).IncludedExternalListUrls
                 .Distinct(StringComparer.OrdinalIgnoreCase)
-                .Select(url => (Url: url, Snapshot: externalListService.GetSnapshot(url), Failure: externalListService.GetFailure(url)))
+                .Select(url => (Url: url, State: externalListService.GetState(url)))
                 .ToList();
 
-            var libraryItems = QueryLibraryIds(libraryManager, snapshots.SelectMany(s => s.Snapshot?.Result.Entries ?? []).ToList());
+            var libraryItems = QueryLibraryIds(libraryManager, states.SelectMany(s => s.State.Snapshot?.Result.Entries ?? []).ToList());
 
-            return snapshots.ConvertAll(s => BuildList(s.Url, s.Snapshot, s.Failure, libraryItems));
+            return states.ConvertAll(s => BuildList(s.Url, s.State, libraryItems));
         }
 
-        private static MissingItemsListDto BuildList(string url, ExternalListSnapshot? snapshot, ExternalListFailure? failure, List<LibraryItemIds> libraryItems)
+        private static MissingItemsListDto BuildList(string url, ExternalListState state, List<LibraryItemIds> libraryItems)
         {
-            if (snapshot == null)
+            if (state.Snapshot is not { } snapshot)
             {
-                return new MissingItemsListDto { Url = url, Failure = failure };
+                return new MissingItemsListDto { Url = url, Failure = state.Failure };
             }
 
             var result = snapshot.Result;
@@ -51,7 +51,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
             {
                 Url = url,
                 FetchedAt = snapshot.FetchedAtUtc,
-                Failure = failure,
+                Failure = state.Failure,
                 IsMusic = result.Entries.Count == 0 && (result.MusicRecordingIds.Count > 0 || result.MusicTitleArtistIds.Count > 0),
                 IsComplete = result.IsComplete,
                 TotalEntries = totalEntries,
