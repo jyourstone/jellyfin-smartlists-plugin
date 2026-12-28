@@ -132,8 +132,10 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                     var result = await provider.FetchListAsync(url, cancellationToken, maxItems).ConfigureAwait(false);
                     cache.ExternalListData[url] = result;
                     cache.FailedExternalLists.TryRemove(url, out _);
-                    _snapshots[url] = new ExternalListSnapshot(result, DateTime.UtcNow);
+                    // Failure first: the Missing items report reads the snapshot before the failure, so it never
+                    // shows this fetch's data with the previous fetch's error
                     _failures.TryRemove(url, out _);
+                    _snapshots[url] = new ExternalListSnapshot(result, DateTime.UtcNow);
                     _logger.LogDebug("Cached external list {Url}: {Count} items (complete: {IsComplete})", url, result.TotalItems, result.IsComplete);
 
                     // Used as fetched, but the refresh says what the provider reported (only the first pages read, say)
