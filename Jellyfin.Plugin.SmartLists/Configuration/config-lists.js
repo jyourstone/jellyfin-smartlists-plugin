@@ -1477,11 +1477,20 @@
         return html + '</tbody></table></div>';
     };
 
+    var relativeTimeHtml = function (iso) {
+        return SmartLists.escapeHtml(SmartLists.formatRelativeTimeFromIso(iso, 'unknown time').toLowerCase());
+    };
+
     var renderMissingItemsList = function (list) {
         // Rule URLs are user input: only link real web URLs, so a javascript: href is impossible
         const urlHtml = /^https?:\/\//i.test(list.Url) ? externalLinkHtml(list.Url, list.Url) : SmartLists.escapeHtml(list.Url);
         let html = '<div style="margin-top: 1.5em;">' +
             '<h3 style="margin: 0 0 0.5em 0; font-size: 1.05em; word-break: break-all;">' + urlHtml + '</h3>';
+
+        if (list.Failure) {
+            html += '<p style="margin: 0 0 0.5em 0; color: var(--jf-palette-warning-main); overflow-wrap: anywhere;">The last fetch failed (' +
+                relativeTimeHtml(list.Failure.FailedAtUtc) + '): ' + SmartLists.escapeHtml(list.Failure.Reason) + '</p>';
+        }
 
         // No fetch time means no successful fetch since the server started
         if (!list.FetchedAt) {
@@ -1492,7 +1501,7 @@
             return html + '<p>Music lists are not supported.</p></div>';
         }
 
-        const fetched = SmartLists.escapeHtml(SmartLists.formatRelativeTimeFromIso(list.FetchedAt, 'unknown time').toLowerCase());
+        const fetched = relativeTimeHtml(list.FetchedAt);
         if (list.TotalEntries === 0) {
             return html + '<p>The external list returned no entries when it was last fetched (' + fetched + ').</p></div>';
         }

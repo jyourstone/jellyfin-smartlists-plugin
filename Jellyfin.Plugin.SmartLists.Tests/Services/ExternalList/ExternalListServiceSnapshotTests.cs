@@ -60,6 +60,31 @@ public class ExternalListServiceSnapshotTests
         Assert.Same(original, service.GetSnapshot(Url));
     }
 
+    // Discussion #590: the Missing items view says why there is no data, so the reason of the last fetch is
+    // kept until that URL is fetched successfully
+    [Fact]
+    public async Task FailedFetch_KeepsTheReasonUntilAFetchSucceeds()
+    {
+        Func<string, ExternalListResult> fetch = _ => throw new InvalidOperationException("boom");
+        var service = Service(url => fetch(url));
+        Assert.Null(service.GetFailure(Url));
+
+        var before = DateTime.UtcNow;
+        await Drain(service, Url);
+        var after = DateTime.UtcNow;
+
+        // The lookup ignores case
+        var failure = service.GetFailure(Url.ToUpperInvariant());
+        Assert.NotNull(failure);
+        Assert.Equal("boom", failure.Reason);
+        Assert.InRange(failure.FailedAtUtc, before, after);
+
+        fetch = _ => new ExternalListResult();
+        await Drain(service, Url);
+
+        Assert.Null(service.GetFailure(Url));
+    }
+
     [Fact]
     public async Task UnsupportedOrNeverFetchedUrl_HasNoSnapshot()
     {
@@ -70,5 +95,6 @@ public class ExternalListServiceSnapshotTests
 
         Assert.Null(service.GetSnapshot("https://unsupported.test/list/1"));
         Assert.Null(service.GetSnapshot("https://example.test/list/2"));
+        Assert.Equal("No external list provider found for this URL", service.GetFailure("https://unsupported.test/list/1")?.Reason);
     }
 }

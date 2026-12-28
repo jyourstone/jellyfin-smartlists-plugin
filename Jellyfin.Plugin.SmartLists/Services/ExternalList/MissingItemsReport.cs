@@ -30,19 +30,19 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
         {
             var snapshots = FieldRequirements.Analyze(list.ExpressionSets).IncludedExternalListUrls
                 .Distinct(StringComparer.OrdinalIgnoreCase)
-                .Select(url => (Url: url, Snapshot: externalListService.GetSnapshot(url)))
+                .Select(url => (Url: url, Snapshot: externalListService.GetSnapshot(url), Failure: externalListService.GetFailure(url)))
                 .ToList();
 
             var libraryItems = QueryLibraryIds(libraryManager, snapshots.SelectMany(s => s.Snapshot?.Result.Entries ?? []).ToList());
 
-            return snapshots.ConvertAll(s => BuildList(s.Url, s.Snapshot, libraryItems));
+            return snapshots.ConvertAll(s => BuildList(s.Url, s.Snapshot, s.Failure, libraryItems));
         }
 
-        private static MissingItemsListDto BuildList(string url, ExternalListSnapshot? snapshot, List<LibraryItemIds> libraryItems)
+        private static MissingItemsListDto BuildList(string url, ExternalListSnapshot? snapshot, ExternalListFailure? failure, List<LibraryItemIds> libraryItems)
         {
             if (snapshot == null)
             {
-                return new MissingItemsListDto { Url = url };
+                return new MissingItemsListDto { Url = url, Failure = failure };
             }
 
             var result = snapshot.Result;
@@ -51,6 +51,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
             {
                 Url = url,
                 FetchedAt = snapshot.FetchedAtUtc,
+                Failure = failure,
                 IsMusic = result.Entries.Count == 0 && (result.MusicRecordingIds.Count > 0 || result.MusicTitleArtistIds.Count > 0),
                 IsComplete = result.IsComplete,
                 TotalEntries = totalEntries,
