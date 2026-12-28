@@ -20,6 +20,11 @@ namespace Jellyfin.Plugin.SmartLists.Core.Models
         public DateTime? FetchedAt { get; init; }
 
         /// <summary>
+        /// Gets when and why the last fetch failed, or null when it succeeded or there was none since the server started.
+        /// </summary>
+        public ExternalListFailure? Failure { get; init; }
+
+        /// <summary>
         /// Gets a value indicating whether the list holds only music tracks, which are not checked.
         /// </summary>
         public bool IsMusic { get; init; }

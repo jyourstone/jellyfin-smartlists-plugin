@@ -37,7 +37,7 @@ public class ExternalListServiceSnapshotTests
         var after = DateTime.UtcNow;
 
         // The lookup ignores case
-        var snapshot = service.GetSnapshot(Url.ToUpperInvariant());
+        var snapshot = service.GetState(Url.ToUpperInvariant()).Snapshot;
         Assert.NotNull(snapshot);
         Assert.Same(fetched, snapshot.Result);
         Assert.Equal(DateTimeKind.Utc, snapshot.FetchedAtUtc.Kind);
@@ -51,13 +51,38 @@ public class ExternalListServiceSnapshotTests
         Func<string, ExternalListResult> fetch = _ => first;
         var service = Service(url => fetch(url));
         await Drain(service, Url);
-        var original = service.GetSnapshot(Url);
+        var original = service.GetState(Url).Snapshot;
 
         // A later drain (fresh refresh cache) where the provider throws.
         fetch = _ => throw new InvalidOperationException("boom");
         await Drain(service, Url);
 
-        Assert.Same(original, service.GetSnapshot(Url));
+        Assert.Same(original, service.GetState(Url).Snapshot);
+    }
+
+    // Discussion #590: the Missing items view says why there is no data, so the reason of the last fetch is
+    // kept until that URL is fetched successfully
+    [Fact]
+    public async Task FailedFetch_KeepsTheReasonUntilAFetchSucceeds()
+    {
+        Func<string, ExternalListResult> fetch = _ => throw new InvalidOperationException("boom");
+        var service = Service(url => fetch(url));
+        Assert.Null(service.GetState(Url).Failure);
+
+        var before = DateTime.UtcNow;
+        await Drain(service, Url);
+        var after = DateTime.UtcNow;
+
+        // The lookup ignores case
+        var failure = service.GetState(Url.ToUpperInvariant()).Failure;
+        Assert.NotNull(failure);
+        Assert.Equal("boom", failure.Reason);
+        Assert.InRange(failure.FailedAtUtc, before, after);
+
+        fetch = _ => new ExternalListResult();
+        await Drain(service, Url);
+
+        Assert.Null(service.GetState(Url).Failure);
     }
 
     [Fact]
@@ -68,7 +93,8 @@ public class ExternalListServiceSnapshotTests
         await Drain(service, "https://unsupported.test/list/1");
         await Drain(service, Url);
 
-        Assert.Null(service.GetSnapshot("https://unsupported.test/list/1"));
-        Assert.Null(service.GetSnapshot("https://example.test/list/2"));
+        Assert.Null(service.GetState("https://unsupported.test/list/1").Snapshot);
+        Assert.Null(service.GetState("https://example.test/list/2").Snapshot);
+        Assert.Equal("No external list provider found for this URL", service.GetState("https://unsupported.test/list/1").Failure?.Reason);
     }
 }

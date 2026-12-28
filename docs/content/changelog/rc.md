@@ -13,6 +13,12 @@ A non-zero final segment is the RC number — older entries instead number the R
 itself (`v10.10.10.0-rc3`), which is the scheme used before the number moved into the version.
 
 
+## Unreleased
+
+**Features**
+
+- The **Missing items** dialog now says when and why an external list's last fetch failed, for example a wrong API key or a rate limit. Before, it only said "No data yet", and the reason was found on the Status page only ([Missing Items](../user-guide/external-lists.md#missing-items), [#590](https://github.com/jyourstone/jellyfin-smartlists-plugin/discussions/590)).
+
 ## v12.4.0.4-rc
 
 *2026-12-23 · [release notes](https://github.com/jyourstone/jellyfin-smartlists-plugin/releases/tag/v12.4.0.4-rc)*

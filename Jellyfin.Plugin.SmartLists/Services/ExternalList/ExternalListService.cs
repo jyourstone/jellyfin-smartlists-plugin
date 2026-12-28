@@ -17,6 +17,21 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
     public sealed record ExternalListSnapshot(ExternalListResult Result, DateTime FetchedAtUtc);
 
     /// <summary>
+    /// Why the last fetch of an external list URL failed.
+    /// </summary>
+    /// <param name="Reason">The reason, without the URL.</param>
+    /// <param name="FailedAtUtc">When the fetch failed, in UTC.</param>
+    public sealed record ExternalListFailure(string Reason, DateTime FailedAtUtc);
+
+    /// <summary>
+    /// What is known about an external list URL since startup. One record, so a reader never sees the data of one
+    /// fetch with the failure of another.
+    /// </summary>
+    /// <param name="Snapshot">The last successful fetch, or null when there was none.</param>
+    /// <param name="Failure">Why the last fetch failed, or null when it succeeded or there was none.</param>
+    public sealed record ExternalListState(ExternalListSnapshot? Snapshot, ExternalListFailure? Failure);
+
+    /// <summary>
     /// Orchestrates fetching external lists from various providers and caching results.
     /// Resolves URLs to the appropriate <see cref="IExternalListProvider"/> and handles errors gracefully.
     /// </summary>
@@ -24,7 +39,8 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
     {
         private readonly IEnumerable<IExternalListProvider> _providers;
         private readonly ILogger<ExternalListService> _logger;
-        private readonly ConcurrentDictionary<string, ExternalListSnapshot> _snapshots = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly ExternalListState _neverFetched = new(null, null);
+        private readonly ConcurrentDictionary<string, ExternalListState> _states = new(StringComparer.OrdinalIgnoreCase);
 
         public ExternalListService(
             IEnumerable<IExternalListProvider> providers,
@@ -35,11 +51,12 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
         }
 
         /// <summary>
-        /// Gets the last successful fetch of an external list URL, held in memory only (empty after a restart).
+        /// Gets the last successful fetch of an external list URL and why its last fetch failed, if it did. Held in
+        /// memory only (empty after a restart).
         /// </summary>
         /// <param name="url">The external list URL (case-insensitive).</param>
-        /// <returns>The snapshot, or null when the URL has not been fetched successfully since startup.</returns>
-        public ExternalListSnapshot? GetSnapshot(string url) => _snapshots.TryGetValue(url, out var snapshot) ? snapshot : null;
+        /// <returns>The state, with neither part when the URL has not been fetched since startup.</returns>
+        public ExternalListState GetState(string url) => _states.GetValueOrDefault(url, _neverFetched);
 
         /// <summary>
         /// Pre-fetches all external lists referenced by the given URLs and caches the results.
@@ -108,6 +125,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                     cache.Warnings.Add(msg);
                     cache.ExternalListData[url] = new ExternalListResult();
                     cache.FailedExternalLists[url] = msg;
+                    SetFailure(url, "No external list provider found for this URL");
                     continue;
                 }
 
@@ -116,7 +134,7 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                     var result = await provider.FetchListAsync(url, cancellationToken, maxItems).ConfigureAwait(false);
                     cache.ExternalListData[url] = result;
                     cache.FailedExternalLists.TryRemove(url, out _);
-                    _snapshots[url] = new ExternalListSnapshot(result, DateTime.UtcNow);
+                    _states[url] = new ExternalListState(new ExternalListSnapshot(result, DateTime.UtcNow), null);
                     _logger.LogDebug("Cached external list {Url}: {Count} items (complete: {IsComplete})", url, result.TotalItems, result.IsComplete);
 
                     // Used as fetched, but the refresh says what the provider reported (only the first pages read, say)
@@ -139,11 +157,16 @@ namespace Jellyfin.Plugin.SmartLists.Services.ExternalList
                     cache.Warnings.Add(msg);
                     cache.ExternalListData[url] = new ExternalListResult();
                     cache.FailedExternalLists[url] = msg;
+                    SetFailure(url, ex.Message);
                 }
             }
 
             return [.. urlList.Where(cache.FailedExternalLists.ContainsKey)];
         }
+
+        // Keeps what an earlier fetch gave. Refreshes run one at a time, so nothing writes between the read and the write.
+        private void SetFailure(string url, string reason)
+            => _states[url] = GetState(url) with { Failure = new ExternalListFailure(reason, DateTime.UtcNow) };
 
         /// <summary>
         /// Computes the fetch limit for external list providers.

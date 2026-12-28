@@ -50,6 +50,33 @@ public class MissingItemsReportTests
         return (library, recorder);
     }
 
+    // Discussion #590: a failed fetch is reported with its reason, next to what an earlier fetch gave if any
+    [Fact]
+    public async Task Build_ReportsWhyTheLastFetchFailed()
+    {
+        var a = new ExternalListResult();
+        a.AddProviderIds(ExternalListItemKind.Movie, "tt0111161", (string?)null, null, 0, "The Shawshank Redemption", 1994);
+        var results = new Dictionary<string, ExternalListResult> { [UrlA] = a };
+        var service = await FetchedService(results);
+        results.Remove(UrlA);
+        await service.PreFetchListsAsync([UrlA, UrlC], new RefreshQueueService.RefreshCache(), CancellationToken.None);
+        var (library, _) = Library();
+
+        var report = MissingItemsReport.Build(
+            ListWith(new ExpressionSet { Expressions = [new Expression("ExternalList", "Equal", UrlA), new Expression("ExternalList", "Equal", UrlC)] }),
+            service,
+            library);
+
+        // Fetched before, failed since: both are there
+        Assert.NotNull(report[0].FetchedAt);
+        Assert.Single(report[0].Missing);
+        Assert.Contains(UrlA, report[0].Failure?.Reason, StringComparison.Ordinal);
+
+        // Never fetched successfully
+        Assert.Null(report[1].FetchedAt);
+        Assert.Contains(UrlC, report[1].Failure?.Reason, StringComparison.Ordinal);
+    }
+
     // One entry per URL of an ExternalList "Equal" rule, in rule order and once whatever its case. A NotEqual
     // list is not reported, and a URL never fetched since startup is reported without a fetch time.
     [Fact]
